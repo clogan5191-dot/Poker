@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "ignoreDeprecations": "6.0",
+    "baseUrl": ".",
+    "paths": {
+      "@poker/engine": ["packages/poker-engine/src"],
+      "@poker/engine/*": ["packages/poker-engine/src/*"],
+      "@poker/shared": ["packages/shared/src"],
+      "@poker/shared/*": ["packages/shared/src/*"],
+      "@poker/ui": ["packages/ui/src"],
+      "@poker/ui/*": ["packages/ui/src/*"]
+    },
+    "types": []
+  },
+  "exclude": ["node_modules", "dist", ".next"]
+}

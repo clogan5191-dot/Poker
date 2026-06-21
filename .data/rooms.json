@@ -1,0 +1,542 @@
+[
+  {
+    "tableId": "friends-night",
+    "snapshot": {
+      "tableId": "friends-night",
+      "state": {
+        "tableId": "friends-night",
+        "handId": "hand-friends-night-001",
+        "dealerIndex": 1,
+        "pot": 0,
+        "currentBet": 0,
+        "currentTurnIndex": 0,
+        "stage": "showdown",
+        "board": [
+          {
+            "rank": "A",
+            "suit": "spades",
+            "code": "A-spades"
+          },
+          {
+            "rank": "K",
+            "suit": "spades",
+            "code": "K-spades"
+          },
+          {
+            "rank": "Q",
+            "suit": "spades",
+            "code": "Q-spades"
+          },
+          {
+            "rank": "J",
+            "suit": "spades",
+            "code": "J-spades"
+          },
+          {
+            "rank": "10",
+            "suit": "spades",
+            "code": "10-spades"
+          }
+        ],
+        "players": [
+          {
+            "userId": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+            "username": "tester",
+            "stack": 2160,
+            "folded": false,
+            "allIn": false,
+            "bet": 0,
+            "contributed": 160,
+            "holeCards": [
+              {
+                "rank": "9",
+                "suit": "spades",
+                "code": "9-spades"
+              },
+              {
+                "rank": "8",
+                "suit": "spades",
+                "code": "8-spades"
+              }
+            ]
+          },
+          {
+            "userId": "5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111",
+            "username": "alex",
+            "stack": 1840,
+            "folded": false,
+            "allIn": false,
+            "bet": 0,
+            "contributed": 160,
+            "holeCards": [
+              {
+                "rank": "2",
+                "suit": "hearts",
+                "code": "2-hearts"
+              },
+              {
+                "rank": "2",
+                "suit": "clubs",
+                "code": "2-clubs"
+              }
+            ]
+          }
+        ],
+        "deck": [],
+        "actedPlayerIds": [
+          "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+          "5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111"
+        ],
+        "auditTrail": [
+          "table:friends-night",
+          "hand:hand-friends-night-001",
+          "shuffle:server-authoritative",
+          "action:aef2e3bd-4288-4341-8cb9-f3e29703a7b7:call:40:40",
+          "action:5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111:call:40:40",
+          "street:flop",
+          "action:aef2e3bd-4288-4341-8cb9-f3e29703a7b7:check:0:0",
+          "action:5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111:check:0:0",
+          "street:turn",
+          "action:aef2e3bd-4288-4341-8cb9-f3e29703a7b7:bet:60:60",
+          "action:5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111:call:60:60",
+          "street:river",
+          "showdown:aef2e3bd-4288-4341-8cb9-f3e29703a7b7:no-side-pots"
+        ],
+        "handEvents": [
+          {
+            "type": "table-created",
+            "tableId": "friends-night"
+          },
+          {
+            "type": "player-joined",
+            "userId": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+            "username": "tester"
+          },
+          {
+            "type": "player-joined",
+            "userId": "5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111",
+            "username": "alex"
+          },
+          {
+            "type": "hand-started",
+            "handId": "hand-friends-night-001",
+            "dealerIndex": 1
+          },
+          {
+            "type": "player-action",
+            "userId": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+            "action": "call",
+            "amount": 40,
+            "contributed": 40,
+            "pot": 40
+          },
+          {
+            "type": "player-action",
+            "userId": "5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111",
+            "action": "call",
+            "amount": 40,
+            "contributed": 40,
+            "pot": 80
+          },
+          {
+            "type": "street-advanced",
+            "street": "flop"
+          },
+          {
+            "type": "player-action",
+            "userId": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+            "action": "check",
+            "amount": 0,
+            "contributed": 0,
+            "pot": 80
+          },
+          {
+            "type": "player-action",
+            "userId": "5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111",
+            "action": "check",
+            "amount": 0,
+            "contributed": 0,
+            "pot": 80
+          },
+          {
+            "type": "street-advanced",
+            "street": "turn"
+          },
+          {
+            "type": "player-action",
+            "userId": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+            "action": "bet",
+            "amount": 60,
+            "contributed": 60,
+            "pot": 140
+          },
+          {
+            "type": "player-action",
+            "userId": "5f90cbd7-1d7d-4bc5-8f73-fdb3a0dff111",
+            "action": "call",
+            "amount": 60,
+            "contributed": 60,
+            "pot": 200
+          },
+          {
+            "type": "street-advanced",
+            "street": "river"
+          },
+          {
+            "type": "showdown",
+            "winners": [
+              "aef2e3bd-4288-4341-8cb9-f3e29703a7b7"
+            ],
+            "handName": "Royal flush",
+            "sidePots": []
+          },
+          {
+            "type": "hand-complete",
+            "handId": "hand-friends-night-001",
+            "winnerName": "tester wins with Royal flush"
+          }
+        ],
+        "lastWinnerId": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+        "lastWinnerName": "tester wins with Royal flush"
+      },
+      "connectedUsers": []
+    }
+  },
+  {
+    "tableId": "table-832b7e98",
+    "snapshot": {
+      "tableId": "table-832b7e98",
+      "state": {
+        "tableId": "table-832b7e98",
+        "handId": "b180da66-7b04-4a07-aea1-530164b39f11",
+        "dealerIndex": 1,
+        "pot": 0,
+        "currentBet": 0,
+        "currentTurnIndex": 0,
+        "stage": "preflop",
+        "board": [],
+        "players": [
+          {
+            "userId": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+            "username": "tester",
+            "stack": 2000,
+            "folded": false,
+            "allIn": false,
+            "bet": 0,
+            "contributed": 0,
+            "holeCards": [
+              {
+                "rank": "6",
+                "suit": "clubs",
+                "code": "6-clubs"
+              },
+              {
+                "rank": "J",
+                "suit": "clubs",
+                "code": "J-clubs"
+              }
+            ]
+          },
+          {
+            "userId": "0ec3dca8-3d7a-4a8d-9d39-3d00b6cb5f5a",
+            "username": "alex",
+            "stack": 2000,
+            "folded": false,
+            "allIn": false,
+            "bet": 0,
+            "contributed": 0,
+            "holeCards": [
+              {
+                "rank": "10",
+                "suit": "spades",
+                "code": "10-spades"
+              },
+              {
+                "rank": "2",
+                "suit": "spades",
+                "code": "2-spades"
+              }
+            ]
+          }
+        ],
+        "deck": [
+          {
+            "rank": "J",
+            "suit": "diamonds",
+            "code": "J-diamonds"
+          },
+          {
+            "rank": "A",
+            "suit": "clubs",
+            "code": "A-clubs"
+          },
+          {
+            "rank": "4",
+            "suit": "hearts",
+            "code": "4-hearts"
+          },
+          {
+            "rank": "9",
+            "suit": "clubs",
+            "code": "9-clubs"
+          },
+          {
+            "rank": "4",
+            "suit": "diamonds",
+            "code": "4-diamonds"
+          },
+          {
+            "rank": "Q",
+            "suit": "diamonds",
+            "code": "Q-diamonds"
+          },
+          {
+            "rank": "8",
+            "suit": "diamonds",
+            "code": "8-diamonds"
+          },
+          {
+            "rank": "4",
+            "suit": "clubs",
+            "code": "4-clubs"
+          },
+          {
+            "rank": "10",
+            "suit": "clubs",
+            "code": "10-clubs"
+          },
+          {
+            "rank": "8",
+            "suit": "hearts",
+            "code": "8-hearts"
+          },
+          {
+            "rank": "10",
+            "suit": "hearts",
+            "code": "10-hearts"
+          },
+          {
+            "rank": "5",
+            "suit": "spades",
+            "code": "5-spades"
+          },
+          {
+            "rank": "2",
+            "suit": "hearts",
+            "code": "2-hearts"
+          },
+          {
+            "rank": "2",
+            "suit": "clubs",
+            "code": "2-clubs"
+          },
+          {
+            "rank": "9",
+            "suit": "diamonds",
+            "code": "9-diamonds"
+          },
+          {
+            "rank": "7",
+            "suit": "clubs",
+            "code": "7-clubs"
+          },
+          {
+            "rank": "6",
+            "suit": "spades",
+            "code": "6-spades"
+          },
+          {
+            "rank": "K",
+            "suit": "clubs",
+            "code": "K-clubs"
+          },
+          {
+            "rank": "8",
+            "suit": "clubs",
+            "code": "8-clubs"
+          },
+          {
+            "rank": "J",
+            "suit": "spades",
+            "code": "J-spades"
+          },
+          {
+            "rank": "A",
+            "suit": "diamonds",
+            "code": "A-diamonds"
+          },
+          {
+            "rank": "9",
+            "suit": "hearts",
+            "code": "9-hearts"
+          },
+          {
+            "rank": "10",
+            "suit": "diamonds",
+            "code": "10-diamonds"
+          },
+          {
+            "rank": "2",
+            "suit": "diamonds",
+            "code": "2-diamonds"
+          },
+          {
+            "rank": "5",
+            "suit": "clubs",
+            "code": "5-clubs"
+          },
+          {
+            "rank": "4",
+            "suit": "spades",
+            "code": "4-spades"
+          },
+          {
+            "rank": "Q",
+            "suit": "spades",
+            "code": "Q-spades"
+          },
+          {
+            "rank": "A",
+            "suit": "hearts",
+            "code": "A-hearts"
+          },
+          {
+            "rank": "8",
+            "suit": "spades",
+            "code": "8-spades"
+          },
+          {
+            "rank": "3",
+            "suit": "diamonds",
+            "code": "3-diamonds"
+          },
+          {
+            "rank": "6",
+            "suit": "hearts",
+            "code": "6-hearts"
+          },
+          {
+            "rank": "7",
+            "suit": "spades",
+            "code": "7-spades"
+          },
+          {
+            "rank": "3",
+            "suit": "hearts",
+            "code": "3-hearts"
+          },
+          {
+            "rank": "Q",
+            "suit": "clubs",
+            "code": "Q-clubs"
+          },
+          {
+            "rank": "3",
+            "suit": "clubs",
+            "code": "3-clubs"
+          },
+          {
+            "rank": "Q",
+            "suit": "hearts",
+            "code": "Q-hearts"
+          },
+          {
+            "rank": "6",
+            "suit": "diamonds",
+            "code": "6-diamonds"
+          },
+          {
+            "rank": "J",
+            "suit": "hearts",
+            "code": "J-hearts"
+          },
+          {
+            "rank": "K",
+            "suit": "hearts",
+            "code": "K-hearts"
+          },
+          {
+            "rank": "A",
+            "suit": "spades",
+            "code": "A-spades"
+          },
+          {
+            "rank": "K",
+            "suit": "diamonds",
+            "code": "K-diamonds"
+          },
+          {
+            "rank": "5",
+            "suit": "diamonds",
+            "code": "5-diamonds"
+          },
+          {
+            "rank": "9",
+            "suit": "spades",
+            "code": "9-spades"
+          },
+          {
+            "rank": "K",
+            "suit": "spades",
+            "code": "K-spades"
+          },
+          {
+            "rank": "7",
+            "suit": "hearts",
+            "code": "7-hearts"
+          },
+          {
+            "rank": "5",
+            "suit": "hearts",
+            "code": "5-hearts"
+          },
+          {
+            "rank": "3",
+            "suit": "spades",
+            "code": "3-spades"
+          },
+          {
+            "rank": "7",
+            "suit": "diamonds",
+            "code": "7-diamonds"
+          }
+        ],
+        "actedPlayerIds": [],
+        "auditTrail": [
+          "table:table-832b7e98",
+          "join:aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+          "join:0ec3dca8-3d7a-4a8d-9d39-3d00b6cb5f5a",
+          "hand:b180da66-7b04-4a07-aea1-530164b39f11",
+          "shuffle:server-authoritative"
+        ],
+        "handEvents": [
+          {
+            "type": "table-created",
+            "tableId": "table-832b7e98"
+          },
+          {
+            "type": "player-joined",
+            "userId": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+            "username": "tester"
+          },
+          {
+            "type": "player-joined",
+            "userId": "0ec3dca8-3d7a-4a8d-9d39-3d00b6cb5f5a",
+            "username": "alex"
+          },
+          {
+            "type": "hand-started",
+            "handId": "b180da66-7b04-4a07-aea1-530164b39f11",
+            "dealerIndex": 1
+          }
+        ],
+        "lastWinnerId": null,
+        "lastWinnerName": null
+      },
+      "connectedUsers": [
+        "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+        "0ec3dca8-3d7a-4a8d-9d39-3d00b6cb5f5a"
+      ]
+    }
+  }
+]

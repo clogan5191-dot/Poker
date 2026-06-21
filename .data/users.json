@@ -1,0 +1,24 @@
+[
+  {
+    "id": "aef2e3bd-4288-4341-8cb9-f3e29703a7b7",
+    "username": "tester",
+    "passwordHash": "2889332481c306533c3b436b10407a48b8214b2f9f31e2c1b71a15205453c8ed",
+    "passwordSalt": "5a294c9942103c491e25f8221f27e10c",
+    "recentTables": [
+      "table-832b7e98",
+      "table-45dc1d69",
+      "table-79d583f9",
+      "friends-night"
+    ]
+  },
+  {
+    "id": "0ec3dca8-3d7a-4a8d-9d39-3d00b6cb5f5a",
+    "username": "alex",
+    "passwordHash": "eee8ed5609aaabf860abc85aae03c92c99fea0f5f9c7d4ce2894560be5e06ce1",
+    "passwordSalt": "7f2d4b1ac3e9468b8d5b1dd4f9b8f0aa",
+    "recentTables": [
+      "table-832b7e98",
+      "friends-night"
+    ]
+  }
+]

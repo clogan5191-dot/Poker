@@ -9,13 +9,13 @@ $places | ForEach-Object { $byId[$_.PlaceId] = $_ }
 $places | Where-Object { $_.Type -in 'Desk','Room' } | ForEach-Object {
     $info = @{}
     $p = $byId[$_.ParentId]
-    while ($p) { $info[$p.Type] = $p.DisplayName; $p = $byId[$p.ParentId] }
+    while ($p) { $info[$p.Type] = "$($p.DisplayName) ($($p.PlaceId))"; $p = $byId[$p.ParentId] }
 
     [PSCustomObject]@{
         Building = $info.Building
         Floor    = $info.Floor
         Section  = $info.Section
         Type     = $_.Type
-        Name     = $_.DisplayName
+        Name     = "$($_.DisplayName) ($($_.PlaceId))"
     }
 } | Sort-Object Building, Floor, Section, Type, Name | Format-Table -AutoSize

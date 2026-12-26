@@ -13,6 +13,7 @@ export async function playRandomGames(games) {
   let dealt = 0;
   for (let game = 0; game < games; game += 1) {
     const s = g.createTable('SIM');
+    delete s.config.rebuys; // unlimited, so every game runs its full length
     const count = 2 + randomInt(8);
     for (let i = 0; i < count; i += 1) g.sit(s, { id: NAMES[i], username: NAMES[i] }, i, 0);
     g.startGame(s, 'a', 0);

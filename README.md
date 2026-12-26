@@ -46,4 +46,6 @@ Needs Node 22. In the project folder:
 
 2,000 starting chips, 10/20 blinds, 30 seconds a turn. Change them at the top of `src/game/engine.js`; new tables use the new values.
 The dealer button moves to the next active player each hand. New players join on the next hand without posting an extra blind.
+Each player gets one rebuy, offered when they run out of chips. When one person has every chip and nobody can rebuy, they win
+and anyone seated can start a new game. If the game is only waiting on rebuy choices, players get 60 seconds to decide.
 There is no password reset yet.

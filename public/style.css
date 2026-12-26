@@ -71,6 +71,7 @@ input.code { text-transform: uppercase; }
 .centre { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); text-align: center; width: min(54%, 24rem); }
 .centre p { margin: .5rem 0 0; } .centre .note { color: #d5e8e0; }
 .board { display: flex; gap: 4px; justify-content: center; }
+.champion { font-size: 1.4rem; font-weight: 700; color: #ffe7a3; text-wrap: balance; }
 .pot { font-variant-numeric: tabular-nums; } .result { font-weight: 600; color: #ffe7a3; text-wrap: balance; }
 .seat { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); width: 82px; text-align: center; }
 .seat .cards { display: flex; justify-content: center; gap: 2px; height: 30px; margin-bottom: 2px; }

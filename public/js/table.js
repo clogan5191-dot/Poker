@@ -112,7 +112,7 @@ function renderSeats() {
     const acting = hand?.toAct === seat;
     const won = winners.get(seat);
     const status = won ? `Won ${money(won)}` : s.leaving ? 'Leaving' : !s.connected ? 'Offline'
-      : s.sittingOut ? 'Sitting out' : s.stack === 0 && !s.allIn ? 'Out of chips' : s.lastAction ?? '';
+      : s.out && !s.inHand ? 'Out' : s.sittingOut ? 'Sitting out' : s.stack === 0 && !s.allIn ? 'Out of chips' : s.lastAction ?? '';
     const classes = ['seat', place, seat === you && 'you', acting && 'acting', s.folded && 'folded', won && 'won', (s.sittingOut || !s.connected) && 'away'];
     return [
       h('div', { class: classes.filter(Boolean).join(' ') },
@@ -127,6 +127,7 @@ function renderSeats() {
 }
 
 function moveTimer() {
+  if ($('choice') && view.decideBy) $('choice').textContent = `${Math.max(0, Math.ceil((view.decideBy - Date.now() - clockOffset) / 1000))}s`;
   const bar = $('timer');
   if (!bar || !view.deadline) return;
   const left = Math.max(0, view.deadline - Date.now() - clockOffset);
@@ -150,11 +151,16 @@ function renderCentre() {
           `${r.winners.map((w) => w.username).join(' and ')} ${r.winners.length > 1 ? 'split' : 'won'} ${money(r.amount)}${r.hand ? ` · ${r.hand}` : ''}`)));
       } else lines.push(h('p', { class: 'pot' }, 'Pot ', h('strong', {}, money(hand.pot))));
     }
+    if (view.decideBy) lines.push(h('p', { class: 'note' }, 'Waiting for rebuys: ', h('strong', { id: 'choice' })));
+  } else if (view.winner) {
+    lines.push(h('p', { class: 'champion' }, `${view.winner.username} wins the game!`),
+      h('p', { class: 'note' }, `All ${money(view.winner.chips)} chips.`));
   } else {
     lines.push(h('p', { class: 'note' }, `No-limit Hold’em · blinds ${config.smallBlind}/${config.bigBlind}`),
       h('p', { class: 'note' }, seated < 2 ? 'Waiting for players. Send them the link above.' : 'Ready when you are.'));
   }
   $('centre').replaceChildren(...lines);
+  moveTimer();
 }
 
 /* ---------- Your controls ---------- */
@@ -200,10 +206,14 @@ function renderControls() {
 
   const playing = hand && hand.phase !== 'done' && me.inHand;
   const row = [];
-  if (me.stack === 0 && !playing) row.push(button(`Rebuy ${money(config.startingChips)}`, () => send({ type: 'rebuy' }), 'primary'));
-  else if (!running && seats.filter((s) => s && s.stack > 0 && !s.sittingOut).length > 1) row.push(button('Deal the first hand', () => send({ type: 'start' }), 'primary'));
-  row.push(me.sittingOut ? button('I’m back', () => send({ type: 'sit-out', out: false }), 'primary') : button('Sit out', () => send({ type: 'sit-out', out: true })),
-    button('Leave seat', () => { if (!playing || confirm('Leave now? You’ll fold this hand, but keep the rest of your chips.')) send({ type: 'stand' }); }));
+  if (view.winner) {
+    if (seats.filter(Boolean).length > 1) row.push(button('New game', () => send({ type: 'new-game' }), 'primary'));
+  } else if (view.canRebuy && !playing) {
+    row.push(button(`Rebuy ${money(config.startingChips)}`, () => send({ type: 'rebuy' }), 'primary'));
+    if (config.rebuys !== undefined) row.push(button('No, I’m out', () => send({ type: 'decline' })));
+  } else if (!running && seats.filter((s) => s && s.stack > 0 && !s.sittingOut).length > 1) row.push(button('Deal the first hand', () => send({ type: 'start' }), 'primary'));
+  if (me.stack > 0 || playing) row.push(me.sittingOut ? button('I’m back', () => send({ type: 'sit-out', out: false }), 'primary') : button('Sit out', () => send({ type: 'sit-out', out: true })));
+  row.push(button('Leave seat', () => { if (!playing || confirm('Leave now? You’ll fold this hand, but keep the rest of your chips.')) send({ type: 'stand' }); }));
   return box.replaceChildren(h('div', { class: 'moves quiet' }, row));
 }
 
@@ -211,12 +221,14 @@ function renderControls() {
 
 function renderPanel() {
   const signed = (n) => (n > 0 ? `+${money(n)}` : money(n));
+  const limited = view.config.rebuys !== undefined;
+  const rebuy = (s) => (s.rebuys >= view.config.rebuys ? 'Used' : s.out ? 'Turned down' : 'Available');
   const list = [...proofs.values()].filter((p) => p.checks?.length).reverse();
   $('panel-body').replaceChildren(
     h('h2', {}, 'Scores'),
     view.scores.length ? h('table', { class: 'data' },
-      h('thead', {}, h('tr', {}, ['Player', 'Bought in', 'Chips', 'Up or down'].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, view.scores.map((s) => h('tr', {}, h('th', { scope: 'row' }, s.username), h('td', {}, money(s.bought)), h('td', {}, money(s.chips)),
+      h('thead', {}, h('tr', {}, ['Player', limited ? 'Rebuy' : 'Bought in', 'Chips', 'Up or down'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, view.scores.map((s) => h('tr', {}, h('th', { scope: 'row' }, s.username), h('td', {}, limited ? rebuy(s) : money(s.bought)), h('td', {}, money(s.chips)),
         h('td', { class: s.net > 0 ? 'up' : s.net < 0 ? 'down' : '' }, signed(s.net)))))) : h('p', {}, 'Nobody has sat down yet.'),
     h('h2', {}, 'Fairness checks'),
     h('p', {}, 'Your browser checked these hands against the seals it got before the deal. ', h('a', { href: '/fairness', target: '_blank' }, 'How it works')),

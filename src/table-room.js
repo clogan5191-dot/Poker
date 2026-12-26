@@ -80,6 +80,8 @@ export class TableRoom extends DurableObject {
       case 'stand': return game.stand(this.state, user.id, now);
       case 'sit-out': return game.setSittingOut(this.state, user.id, message.out, now);
       case 'rebuy': return game.rebuy(this.state, user.id, now);
+      case 'decline': return game.declineRebuy(this.state, user.id, now);
+      case 'new-game': return game.newGame(this.state, user.id, now);
       case 'start': return game.startGame(this.state, user.id, now);
       case 'cut': return game.addCut(this.state, user.id, message.handId, message.value);
       case 'act': return game.act(this.state, user.id, { handId: message.handId, move: message.move, to: message.to }, now);

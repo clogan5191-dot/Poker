@@ -3,8 +3,8 @@
 import { dealPositions, randomInt, totalCut } from '../../public/js/fair.js';
 import { compareScores, evaluate } from './hands.js';
 
-export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000 };
-const WAIT = { cutting: 2500, runout: 1700, showdown: 8000, uncontested: 4000, firstHand: 1200 };
+export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000, rebuys: 1 };
+const WAIT = { cutting: 2500, runout: 1700, showdown: 8000, uncontested: 4000, firstHand: 1200, rebuyChoice: 60_000 };
 const STAGES = ['preflop', 'flop', 'turn', 'river'];
 
 export class GameError extends Error {}
@@ -20,6 +20,8 @@ export function createTable(code) {
     button: null,
     handNumber: 0,
     running: false,
+    winner: null,  // set once one person has all the chips
+    decideBy: null, // when the game is only waiting on rebuy choices
     hand: null,
     deadline: null // when the table acts by itself: turn timer, next card, next hand
   };
@@ -45,20 +47,27 @@ export function sit(state, user, seat, now) {
   if (!Number.isInteger(seat) || seat < 0 || seat >= state.seats.length) refuse('That seat does not exist.');
   if (state.seats[seat]) refuse('That seat is taken.');
   let stack = state.bank[user.id];
-  if (stack === undefined) {
+  if (state.winner) {
+    stack ??= 0; // waiting for the next game
+  } else if (state.ledger[user.id]?.out) {
+    refuse('You are out of this game. You can join the next one.');
+  } else if (stack === undefined) {
     stack = state.config.startingChips;
-    state.ledger[user.id] = { username: user.username, bought: stack };
+    state.ledger[user.id] = newEntry(user.username, stack);
   }
   delete state.bank[user.id];
   state.seats[seat] = { userId: user.id, username: user.username, stack, sittingOut: false, leaving: false, missed: 0 };
   wake(state, now);
 }
 
+const newEntry = (username, bought) => ({ username, bought, rebuys: 0, out: false });
+
 export function stand(state, userId, now) {
   const seat = mySeat(state, userId);
   const player = handActive(state) ? state.hand.players.find((p) => p.seat === seat) : null;
   if (!player) {
     vacate(state, seat);
+    checkGame(state, now);
     return;
   }
   state.seats[seat].leaving = true;
@@ -70,6 +79,7 @@ export function stand(state, userId, now) {
 function vacate(state, seat) {
   const s = state.seats[seat];
   state.bank[s.userId] = s.stack;
+  if (s.stack === 0 && limited(state) && state.ledger[s.userId]) state.ledger[s.userId].out = true;
   state.seats[seat] = null;
 }
 
@@ -85,20 +95,80 @@ export function rebuy(state, userId, now) {
   if (state.seats[seat].stack > 0 || (handActive(state) && state.hand.players.some((p) => p.seat === seat))) {
     refuse('You can rebuy once you are out of chips.');
   }
+  if (state.winner) refuse('This game is over.');
+  const entry = state.ledger[userId];
+  if (entry.out || rebuysLeft(state, userId) < 1) refuse('You have no rebuys left.');
+  entry.rebuys = (entry.rebuys ?? 0) + 1;
   state.seats[seat].stack = state.config.startingChips;
   state.seats[seat].sittingOut = false;
-  state.ledger[userId].bought += state.config.startingChips;
+  entry.bought += state.config.startingChips;
+  wake(state, now);
+}
+
+/* ---------- Rebuys and winning ---------- */
+
+// Tables made before rebuys were limited keep their old rules: unlimited, no winner.
+const limited = (state) => state.config.rebuys !== undefined;
+const rebuysLeft = (state, userId) => (limited(state) ? state.config.rebuys - (state.ledger[userId]?.rebuys ?? 0) : Infinity);
+
+export function declineRebuy(state, userId, now) {
+  const s = state.seats[mySeat(state, userId)];
+  if (!limited(state) || state.winner) refuse('There is no rebuy to turn down.');
+  if (s.stack > 0 || (handActive(state) && state.hand.players.some((p) => p.userId === userId))) refuse('You still have chips to play.');
+  state.ledger[userId].out = true;
+  checkGame(state, now);
+}
+
+// Ends the game when one person has every chip and nobody can still rebuy.
+function checkGame(state, now) {
+  if (!limited(state) || !state.running || state.winner || handActive(state)) return;
+  if (state.deadline !== null && state.decideBy === null) return; // still showing the last hand
+  const ids = Object.keys(state.ledger);
+  const chips = (id) => state.seats[seatOf(state, id)]?.stack ?? state.bank[id] ?? 0;
+  const holders = ids.filter((id) => chips(id) > 0);
+  if (ids.length < 2 || holders.length !== 1) return;
+  if (ids.some((id) => id !== holders[0] && !state.ledger[id].out)) {
+    state.decideBy ??= now + WAIT.rebuyChoice;
+    state.deadline = state.decideBy;
+    return;
+  }
+  state.winner = { userId: holders[0], username: state.ledger[holders[0]].username, chips: chips(holders[0]) };
+  state.running = false;
+  state.decideBy = null;
+  state.deadline = null;
+}
+
+export function newGame(state, userId, now) {
+  const seat = mySeat(state, userId);
+  if (!state.winner) refuse('This game is not over yet.');
+  if (state.seats.filter(Boolean).length < 2) refuse('You need at least two players.');
+  state.seats[seat].sittingOut = false;
+  state.bank = {};
+  state.ledger = {};
+  for (const s of state.seats.filter(Boolean)) {
+    s.stack = state.config.startingChips;
+    s.missed = 0;
+    state.ledger[s.userId] = newEntry(s.username, s.stack);
+  }
+  state.winner = null;
+  state.hand = null;
+  state.running = true;
   wake(state, now);
 }
 
 export function startGame(state, userId, now) {
   mySeat(state, userId);
+  if (state.winner) refuse('This game is over. Start a new one.');
   if (readyCount(state) < 2) refuse('You need at least two players.');
   state.running = true;
   wake(state, now);
 }
 
 function wake(state, now) {
+  if (state.decideBy && readyCount(state) >= 2) {
+    state.decideBy = null;
+    state.deadline = null;
+  }
   if (state.running && !handActive(state) && !state.deadline && readyCount(state) >= 2) state.deadline = now + WAIT.firstHand;
 }
 
@@ -360,6 +430,9 @@ function finish(state, now) {
     };
   });
 
+  for (const p of hand.players) {
+    if (state.seats[p.seat].stack === 0 && rebuysLeft(state, p.userId) < 1) state.ledger[p.userId].out = true;
+  }
   hand.phase = 'done';
   hand.toAct = null;
   state.deadline = now + (contested ? WAIT.showdown : WAIT.uncontested);
@@ -389,7 +462,12 @@ export function tick(state, now) {
     }
   } else {
     state.seats.forEach((s, i) => { if (s?.leaving) vacate(state, i); });
+    if (state.decideBy) { // out of time to choose
+      state.seats.forEach((s) => { if (s?.stack === 0) state.ledger[s.userId].out = true; });
+      state.decideBy = null;
+    }
     if (!state.running || readyCount(state) < 2) state.deadline = null;
+    checkGame(state, now);
   }
 }
 
@@ -408,7 +486,7 @@ export function viewFor(state, userId, connectedIds, now) {
     const p = index >= 0 ? hand.players[index] : null;
     const visible = dealt && p && (s.userId === userId || (hand.revealed && !p.folded));
     return {
-      username: s.username, stack: s.stack, sittingOut: s.sittingOut, leaving: s.leaving, connected: connectedIds.has(s.userId),
+      username: s.username, stack: s.stack, sittingOut: s.sittingOut, leaving: s.leaving, out: !!state.ledger[s.userId]?.out, connected: connectedIds.has(s.userId),
       inHand: !!p, folded: !!p?.folded, allIn: !!p?.allIn, bet: p?.bet ?? 0, lastAction: p?.lastAction ?? null,
       cards: dealt && p ? (visible ? holeCards(hand, index).map(reveal) : [null, null]) : []
     };
@@ -418,12 +496,14 @@ export function viewFor(state, userId, connectedIds, now) {
     const seat = seatOf(state, id);
     const inPot = handActive(state) ? hand.players.find((p) => p.userId === id)?.contributed ?? 0 : 0;
     const chips = (seat >= 0 ? state.seats[seat].stack : state.bank[id] ?? 0) + inPot;
-    return { username: entry.username, bought: entry.bought, chips, net: chips - entry.bought };
+    return { username: entry.username, bought: entry.bought, chips, net: chips - entry.bought, rebuys: entry.rebuys ?? 0, out: !!entry.out };
   }).sort((a, b) => b.net - a.net);
 
   return {
     code: state.code, config: state.config, running: state.running, you: you < 0 ? null : you, seats, scores,
-    now, deadline: state.deadline,
+    now, deadline: state.deadline, decideBy: state.decideBy ?? null,
+    winner: state.winner ? { username: state.winner.username, chips: state.winner.chips } : null,
+    canRebuy: you >= 0 && !state.winner && state.seats[you].stack === 0 && !state.ledger[userId].out && rebuysLeft(state, userId) > 0,
     legal: you < 0 ? null : legalActions(state, you),
     hand: hand && {
       id: hand.id, number: hand.number, phase: hand.phase, stage: hand.stage, button: hand.button, order: hand.order,

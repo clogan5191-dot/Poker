@@ -78,6 +78,9 @@ function trackFairness() {
 
 function render() {
   if (view.hand?.id !== shownHand) { shownHand = view.hand?.id; shown = new Set(); }
+  $('pause').hidden = !view.admin || !(view.running || view.paused);
+  $('pause').textContent = view.paused ? 'Resume' : 'Pause';
+  $('pause').classList.toggle('primary', view.paused);
   renderSeats();
   renderCentre();
   renderControls();
@@ -127,6 +130,10 @@ function renderSeats() {
 }
 
 function moveTimer() {
+  if ($('alone') && view.aloneBy) {
+    const left = Math.max(0, Math.ceil((view.aloneBy - Date.now() - clockOffset) / 1000));
+    $('alone').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  }
   if ($('choice') && view.decideBy) $('choice').textContent = `${Math.max(0, Math.ceil((view.decideBy - Date.now() - clockOffset) / 1000))}s`;
   const bar = $('timer');
   if (!bar || !view.deadline) return;
@@ -159,6 +166,11 @@ function renderCentre() {
     lines.push(h('p', { class: 'note' }, `No-limit Hold’em · blinds ${config.smallBlind}/${config.bigBlind}`),
       h('p', { class: 'note' }, seated < 2 ? 'Waiting for players. Send them the link above.' : 'Ready when you are.'));
   }
+  const note = (...text) => lines.push(h('p', { class: 'note' }, ...text));
+  if (hand && hand.phase !== 'cutting' && hand.phase !== 'done') for (const f of hand.forfeits) note(`${f.username} is out. ${money(f.chips)} chips added to the pot.`);
+  if (view.aloneBy) note('Waiting for missing players: ', h('strong', { id: 'alone' }));
+  else for (const a of view.away) note(`${a.username} is away: ${a.dealsLeft ? `can miss ${a.dealsLeft} more deal${a.dealsLeft > 1 ? 's' : ''}` : 'out at the next deal'}.`);
+  if (view.paused) lines.unshift(h('p', { class: 'champion' }, 'Paused'));
   $('centre').replaceChildren(...lines);
   moveTimer();
 }
@@ -238,6 +250,7 @@ function renderPanel() {
       h('p', { class: 'note' }, `Your cut: ${p.cut}. Final cut: ${p.finalCut}. First seal: ${p.seals[0].slice(0, 16)}…`))))
       : h('p', { class: 'note' }, 'Hands you play will show up here.'));
 }
+$('pause').onclick = () => send({ type: 'pause', on: !view.paused });
 $('menu').onclick = () => { if (view) { renderPanel(); $('panel').showModal(); } };
 
 /* ---------- Start ---------- */

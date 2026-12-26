@@ -12,7 +12,7 @@ export class TableRoom extends DurableObject {
   }
 
   async fetch(request) {
-    const user = { id: request.headers.get('X-User-Id'), username: request.headers.get('X-Username') };
+    const user = { id: request.headers.get('X-User-Id'), username: request.headers.get('X-Username'), admin: request.headers.get('X-Admin') === 'yes' };
     if (!this.state) {
       this.state = game.createTable(request.headers.get('X-Table'));
       await this.ctx.storage.put('state', this.state);
@@ -20,38 +20,40 @@ export class TableRoom extends DurableObject {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(user);
-    this.broadcast();
+    await this.update(() => {});
     return new Response(null, { status: 101, webSocket: client });
   }
 
   // Everything that changes the game runs one at a time, in order.
-  update(change) {
+  update(change, except) {
     const run = this.queue.then(async () => {
       const before = structuredClone(this.state);
       try {
+        game.setPresence(this.state, this.connected(except));
         await change();
-        await this.settle();
+        await this.settle(except);
         await this.save();
       } catch (error) {
         this.state = before;
         throw error;
       }
-      this.broadcast();
+      this.broadcast(except);
     });
     this.queue = run.catch(() => {});
     return run;
   }
 
-  async settle() {
-    const now = Date.now();
-    if (game.cutsComplete(this.state, this.connected())) game.dealHand(this.state, now);
+  async settle(except) {
+    const now = game.clock(this.state, Date.now());
+    game.refresh(this.state, now);
+    if (game.cutsComplete(this.state, this.connected(except))) game.dealHand(this.state, now);
     game.tick(this.state, now);
     if (game.shouldDeal(this.state, now)) game.openHand(this.state, await prepareDeck(crypto.randomUUID()), Date.now());
   }
 
   async save() {
     await this.ctx.storage.put('state', this.state);
-    if (this.state.deadline === null) await this.ctx.storage.deleteAlarm();
+    if (this.state.deadline === null || this.state.pausedAt) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(this.state.deadline);
   }
 
@@ -74,7 +76,7 @@ export class TableRoom extends DurableObject {
   }
 
   apply(user, message) {
-    const now = Date.now();
+    const now = game.clock(this.state, Date.now());
     switch (message.type) {
       case 'sit': return game.sit(this.state, user, message.seat, now);
       case 'stand': return game.stand(this.state, user.id, now);
@@ -83,6 +85,9 @@ export class TableRoom extends DurableObject {
       case 'decline': return game.declineRebuy(this.state, user.id, now);
       case 'new-game': return game.newGame(this.state, user.id, now);
       case 'start': return game.startGame(this.state, user.id, now);
+      case 'pause':
+        if (!user.admin) throw new game.GameError('Only an admin can pause the game.');
+        return game.setPaused(this.state, !!message.on, Date.now());
       case 'cut': return game.addCut(this.state, user.id, message.handId, message.value);
       case 'act': return game.act(this.state, user.id, { handId: message.handId, move: message.move, to: message.to }, now);
       default: throw new game.GameError('That message is not valid.');
@@ -90,11 +95,11 @@ export class TableRoom extends DurableObject {
   }
 
   webSocketClose(socket) {
-    this.broadcast(socket);
+    return this.update(() => {}, socket);
   }
 
   webSocketError(socket) {
-    this.broadcast(socket);
+    return this.update(() => {}, socket);
   }
 
   sockets(except) {
@@ -109,7 +114,8 @@ export class TableRoom extends DurableObject {
     const now = Date.now();
     const connected = this.connected(except);
     for (const socket of this.sockets(except)) {
-      const view = game.viewFor(this.state, socket.deserializeAttachment().id, connected, now);
+      const user = socket.deserializeAttachment();
+      const view = { ...game.viewFor(this.state, user.id, connected, now), admin: !!user.admin };
       try { socket.send(JSON.stringify({ type: 'view', view })); } catch { /* it will reconnect */ }
     }
   }

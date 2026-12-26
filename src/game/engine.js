@@ -3,8 +3,8 @@
 import { dealPositions, randomInt, totalCut } from '../../public/js/fair.js';
 import { compareScores, evaluate } from './hands.js';
 
-export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000, rebuys: 1 };
-const WAIT = { cutting: 2500, runout: 1700, showdown: 8000, uncontested: 4000, firstHand: 1200, rebuyChoice: 60_000 };
+export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000, rebuys: 1, finalPlayers: 3, missableDeals: 3 };
+const WAIT = { cutting: 2500, runout: 1700, showdown: 8000, uncontested: 4000, firstHand: 1200, rebuyChoice: 60_000, alone: 180_000 };
 const STAGES = ['preflop', 'flop', 'turn', 'river'];
 
 export class GameError extends Error {}
@@ -22,6 +22,10 @@ export function createTable(code) {
     running: false,
     winner: null,  // set once one person has all the chips
     decideBy: null, // when the game is only waiting on rebuy choices
+    aloneBy: null,  // when one player is waiting for missing people to come back
+    final: false,   // the final three has started
+    outsSeen: 0,
+    pausedAt: null,
     hand: null,
     deadline: null // when the table acts by itself: turn timer, next card, next hand
   };
@@ -34,8 +38,9 @@ const mySeat = (state, userId) => {
   const seat = seatOf(state, userId);
   return seat < 0 ? refuse('You are not sitting at this table.') : seat;
 };
-export const isReady = (s) => !!s && s.stack > 0 && !s.sittingOut && !s.leaving;
-export const readyCount = (state) => state.seats.filter(isReady).length;
+// Near the end of a game, someone who has lost their connection counts as away.
+export const isReady = (state, s) => !!s && s.stack > 0 && !s.sittingOut && !s.leaving && (s.online !== false || !inFinal(state));
+export const readyCount = (state) => state.seats.filter((s) => isReady(state, s)).length;
 const handActive = (state) => !!state.hand && state.hand.phase !== 'done';
 
 export function sit(state, user, seat, now) {
@@ -56,7 +61,7 @@ export function sit(state, user, seat, now) {
     state.ledger[user.id] = newEntry(user.username, stack);
   }
   delete state.bank[user.id];
-  state.seats[seat] = { userId: user.id, username: user.username, stack, sittingOut: false, leaving: false, missed: 0 };
+  state.seats[seat] = { userId: user.id, username: user.username, stack, sittingOut: false, leaving: false, missed: 0, online: true };
   wake(state, now);
 }
 
@@ -108,8 +113,78 @@ export function rebuy(state, userId, now) {
 /* ---------- Rebuys and winning ---------- */
 
 // Tables made before rebuys were limited keep their old rules: unlimited, no winner.
+const awayRules = (state) => state.config.finalPlayers !== undefined;
 const limited = (state) => state.config.rebuys !== undefined;
 const rebuysLeft = (state, userId) => (limited(state) ? state.config.rebuys - (state.ledger[userId]?.rebuys ?? 0) : Infinity);
+
+const chipsOf = (state, id) => state.seats[seatOf(state, id)]?.stack ?? state.bank[id] ?? 0;
+const isLive = (state, id) => isReady(state, state.seats[seatOf(state, id)]) && state.seats[seatOf(state, id)].online !== false;
+const stillIn = (state) => Object.keys(state.ledger).filter((id) => !state.ledger[id].out);
+const inFinal = (state) => awayRules(state) && !state.winner && (state.final || stillIn(state).length <= state.config.finalPlayers);
+const awayHolders = (state) => stillIn(state).filter((id) => chipsOf(state, id) > 0 && !isLive(state, id));
+
+function forfeit(state, id) {
+  const chips = chipsOf(state, id);
+  const seat = seatOf(state, id);
+  if (seat >= 0) state.seats[seat].stack = 0;
+  else state.bank[id] = 0;
+  state.ledger[id].out = true;
+  return { username: state.ledger[id].username, chips };
+}
+
+// Runs just before each deal. Returns what away players lose to this hand's pot.
+function collectForfeits(state) {
+  if (!awayRules(state)) return [];
+  const ids = stillIn(state);
+  const lost = [];
+  const outs = Object.keys(state.ledger).length - ids.length;
+  const choosing = ids.some((id) => chipsOf(state, id) === 0);
+  // The final three starts when a knockout, not a break, leaves three or fewer playing.
+  if (!state.final && !choosing && outs > state.outsSeen) {
+    state.outsSeen = outs;
+    if (ids.filter((id) => isLive(state, id)).length <= state.config.finalPlayers) {
+      state.final = true;
+      // Whoever was in the last hand has only just gone, so they get the three deals below.
+      const recent = new Set(state.hand?.players.map((p) => p.userId));
+      for (const id of awayHolders(state)) if (!recent.has(id)) lost.push(forfeit(state, id));
+    }
+  }
+  const counting = inFinal(state);
+  const away = new Set(awayHolders(state));
+  for (const id of stillIn(state)) {
+    const entry = state.ledger[id];
+    if (!counting || !away.has(id)) entry.missedDeals = 0;
+    else if ((entry.missedDeals ?? 0) >= state.config.missableDeals) lost.push(forfeit(state, id));
+    else entry.missedDeals = (entry.missedDeals ?? 0) + 1;
+  }
+  return lost;
+}
+
+export function setPresence(state, connectedIds) {
+  for (const s of state.seats) if (s) s.online = connectedIds.has(s.userId);
+}
+
+// Called after anything changes, so the table reacts to people coming and going.
+export function refresh(state, now) {
+  wake(state, now);
+  checkGame(state, now);
+}
+
+/* ---------- Pausing ---------- */
+
+// While paused the table's clock stands still, so no timer moves.
+export const clock = (state, realNow) => state.pausedAt ?? realNow;
+
+export function setPaused(state, paused, realNow) {
+  if (paused) {
+    if (!state.running) refuse('There is no game to pause.');
+    state.pausedAt ??= realNow;
+  } else if (state.pausedAt) {
+    const gap = realNow - state.pausedAt;
+    for (const key of ['deadline', 'decideBy', 'aloneBy']) if (state[key]) state[key] += gap;
+    state.pausedAt = null;
+  }
+}
 
 export function declineRebuy(state, userId, now) {
   const s = state.seats[mySeat(state, userId)];
@@ -119,22 +194,31 @@ export function declineRebuy(state, userId, now) {
   checkGame(state, now);
 }
 
-// Ends the game when one person has every chip and nobody can still rebuy.
+// Between hands: ends the game when one person has every chip and nobody can still rebuy,
+// or starts a countdown when it is only waiting on rebuys or on missing players.
 function checkGame(state, now) {
   if (!limited(state) || !state.running || state.winner || handActive(state)) return;
-  if (state.deadline !== null && state.decideBy === null) return; // still showing the last hand
+  if (state.deadline !== null && state.decideBy === null && !state.aloneBy) return; // still showing the last hand
   const ids = Object.keys(state.ledger);
-  const chips = (id) => state.seats[seatOf(state, id)]?.stack ?? state.bank[id] ?? 0;
-  const holders = ids.filter((id) => chips(id) > 0);
-  if (ids.length < 2 || holders.length !== 1) return;
-  if (ids.some((id) => id !== holders[0] && !state.ledger[id].out)) {
+  const holders = ids.filter((id) => chipsOf(state, id) > 0);
+  const waiting = holders.length > 1;
+  if (ids.length < 2 || holders.length === 0 || (waiting && (!awayRules(state) || readyCount(state) > 1))) return;
+  if (ids.some((id) => chipsOf(state, id) === 0 && !state.ledger[id].out)) {
     state.decideBy ??= now + WAIT.rebuyChoice;
     state.deadline = state.decideBy;
+    state.aloneBy = null;
     return;
   }
-  state.winner = { userId: holders[0], username: state.ledger[holders[0]].username, chips: chips(holders[0]) };
-  state.running = false;
   state.decideBy = null;
+  if (waiting) {
+    // One player left at the table: the others get three minutes to come back.
+    state.aloneBy = holders.some((id) => isLive(state, id)) ? state.aloneBy || now + WAIT.alone : null;
+    state.deadline = state.aloneBy;
+    return;
+  }
+  state.winner = { userId: holders[0], username: state.ledger[holders[0]].username, chips: chipsOf(state, holders[0]) };
+  state.running = false;
+  state.aloneBy = null;
   state.deadline = null;
 }
 
@@ -151,6 +235,8 @@ export function newGame(state, userId, now) {
     state.ledger[s.userId] = newEntry(s.username, s.stack);
   }
   state.winner = null;
+  state.final = false;
+  state.outsSeen = 0;
   state.hand = null;
   state.running = true;
   wake(state, now);
@@ -165,8 +251,9 @@ export function startGame(state, userId, now) {
 }
 
 function wake(state, now) {
-  if (state.decideBy && readyCount(state) >= 2) {
+  if ((state.decideBy || state.aloneBy) && readyCount(state) >= 2) {
     state.decideBy = null;
+    state.aloneBy = null;
     state.deadline = null;
   }
   if (state.running && !handActive(state) && !state.deadline && readyCount(state) >= 2) state.deadline = now + WAIT.firstHand;
@@ -180,8 +267,9 @@ export const shouldDeal = (state, now) =>
 // Step one: the deck is already shuffled and sealed. Show the seals and ask for cuts.
 export function openHand(state, deck, now) {
   if (handActive(state)) refuse('A hand is already being played.');
+  const forfeits = collectForfeits(state);
   const count = state.seats.length;
-  const ready = state.seats.map((s, i) => (isReady(s) ? i : -1)).filter((i) => i >= 0);
+  const ready = state.seats.map((s, i) => (isReady(state, s) ? i : -1)).filter((i) => i >= 0);
   if (ready.length < 2) refuse('You need at least two players.');
 
   if (state.button === null) {
@@ -201,7 +289,7 @@ export function openHand(state, deck, now) {
     players: order.map((seat) => ({
       seat, userId: state.seats[seat].userId, folded: false, allIn: false, bet: 0, contributed: 0, facedBet: null, lastAction: null
     })),
-    boardCount: 0, currentBet: 0, minRaise: state.config.bigBlind, toAct: null, revealed: false, results: null
+    forfeits, boardCount: 0, currentBet: 0, minRaise: state.config.bigBlind, toAct: null, revealed: false, results: null
   };
   state.deadline = now + WAIT.cutting;
 }
@@ -284,6 +372,7 @@ export function legalActions(state, seat) {
 
 export function act(state, userId, action, now) {
   const seat = mySeat(state, userId);
+  if (state.pausedAt) refuse('The game is paused.');
   const legal = legalActions(state, seat) ?? refuse('It is not your turn.');
   const hand = state.hand;
   if (action.handId !== hand.id) refuse('That hand is over.');
@@ -387,6 +476,8 @@ export function buildPots(players) {
   return pots;
 }
 
+const forfeited = (hand) => (hand.forfeits ?? []).reduce((sum, f) => sum + f.chips, 0);
+
 function finish(state, now) {
   const hand = state.hand;
   const contenders = live(hand);
@@ -410,7 +501,9 @@ function finish(state, now) {
     });
   }
 
-  hand.results = buildPots(hand.players).map((pot) => {
+  const pots = buildPots(hand.players);
+  pots[0].amount += forfeited(hand); // chips from players who never came back
+  hand.results = pots.map((pot) => {
     let winners = pot.eligible;
     if (contested) {
       const best = winners.reduce((a, b) => (compareScores(ranks.get(b).score, ranks.get(a).score) > 0 ? b : a));
@@ -465,6 +558,10 @@ export function tick(state, now) {
     if (state.decideBy) { // out of time to choose
       state.seats.forEach((s) => { if (s?.stack === 0) state.ledger[s.userId].out = true; });
       state.decideBy = null;
+    } else if (state.aloneBy) { // nobody came back in time
+      const last = state.seats.find((s) => isReady(state, s) && s.online !== false);
+      if (last) for (const id of awayHolders(state)) last.stack += forfeit(state, id).chips;
+      state.aloneBy = null;
     }
     if (!state.running || readyCount(state) < 2) state.deadline = null;
     checkGame(state, now);
@@ -501,15 +598,18 @@ export function viewFor(state, userId, connectedIds, now) {
 
   return {
     code: state.code, config: state.config, running: state.running, you: you < 0 ? null : you, seats, scores,
-    now, deadline: state.deadline, decideBy: state.decideBy ?? null,
+    now, deadline: state.pausedAt ? null : state.deadline, decideBy: state.pausedAt ? null : state.decideBy ?? null,
+    aloneBy: state.pausedAt ? null : state.aloneBy ?? null, paused: !!state.pausedAt,
+    away: state.running && inFinal(state)
+      ? awayHolders(state).map((id) => ({ username: state.ledger[id].username, dealsLeft: state.config.missableDeals - (state.ledger[id].missedDeals ?? 0) })) : [],
     winner: state.winner ? { username: state.winner.username, chips: state.winner.chips } : null,
     canRebuy: you >= 0 && !state.winner && state.seats[you].stack === 0 && !state.ledger[userId].out && rebuysLeft(state, userId) > 0,
-    legal: you < 0 ? null : legalActions(state, you),
+    legal: you < 0 || state.pausedAt ? null : legalActions(state, you),
     hand: hand && {
       id: hand.id, number: hand.number, phase: hand.phase, stage: hand.stage, button: hand.button, order: hand.order,
       seals: hand.seals, cuts: dealt ? hand.cuts : [], cut: hand.cut,
       board: dealt ? boardCards(hand).map(reveal) : [],
-      pot: hand.players.reduce((sum, p) => sum + p.contributed, 0),
+      pot: hand.players.reduce((sum, p) => sum + p.contributed, 0) + forfeited(hand), forfeits: hand.forfeits ?? [],
       currentBet: hand.currentBet, toAct: hand.toAct === null ? null : hand.players[hand.toAct].seat,
       results: hand.results
     }

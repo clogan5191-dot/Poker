@@ -7,6 +7,10 @@ const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no look-alikes such as O a
 const json = (data, status = 200, headers = {}) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 
+// Admins are listed in wrangler.jsonc. Usernames are unique whatever their capitals.
+const isAdmin = (env, username) =>
+  (env.ADMINS ?? '').toLowerCase().split(',').map((name) => name.trim()).includes(username.toLowerCase());
+
 function checkOrigin(request, url) {
   if (request.headers.get('Origin') !== url.origin) throw new HttpError(403, 'This request came from another site.');
 }
@@ -49,6 +53,7 @@ async function api(request, env, url) {
     headers.set('X-Table', code);
     headers.set('X-User-Id', user.id);
     headers.set('X-Username', user.username);
+    headers.set('X-Admin', isAdmin(env, user.username) ? 'yes' : 'no');
     return env.TABLES.get(env.TABLES.idFromName(code)).fetch(new Request(request, { headers }));
   }
   throw new HttpError(404, 'Not found.');

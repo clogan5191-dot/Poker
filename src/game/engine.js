@@ -1,0 +1,437 @@
+// The rules of one table: seats, blinds, betting, pots and what each player may see.
+// Nothing here talks to the network or the clock; the table room passes both in.
+import { dealPositions, randomInt, totalCut } from '../../public/js/fair.js';
+import { compareScores, evaluate } from './hands.js';
+
+export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000 };
+const WAIT = { cutting: 2500, runout: 1700, showdown: 8000, uncontested: 4000, firstHand: 1200 };
+const STAGES = ['preflop', 'flop', 'turn', 'river'];
+
+export class GameError extends Error {}
+const refuse = (message) => { throw new GameError(message); };
+
+export function createTable(code) {
+  return {
+    code,
+    config: { ...CONFIG },
+    seats: Array(CONFIG.seats).fill(null),
+    bank: {},      // chips of players who stood up, so leaving never refills a stack
+    ledger: {},    // total chips each player has bought
+    button: null,
+    handNumber: 0,
+    running: false,
+    hand: null,
+    deadline: null // when the table acts by itself: turn timer, next card, next hand
+  };
+}
+
+/* ---------- Seats ---------- */
+
+export const seatOf = (state, userId) => state.seats.findIndex((s) => s?.userId === userId);
+const mySeat = (state, userId) => {
+  const seat = seatOf(state, userId);
+  return seat < 0 ? refuse('You are not sitting at this table.') : seat;
+};
+export const isReady = (s) => !!s && s.stack > 0 && !s.sittingOut && !s.leaving;
+export const readyCount = (state) => state.seats.filter(isReady).length;
+const handActive = (state) => !!state.hand && state.hand.phase !== 'done';
+
+export function sit(state, user, seat, now) {
+  const existing = seatOf(state, user.id);
+  if (existing >= 0) {
+    if (!state.seats[existing].leaving) refuse('You already have a seat.');
+    refuse('Wait for this hand to finish.');
+  }
+  if (!Number.isInteger(seat) || seat < 0 || seat >= state.seats.length) refuse('That seat does not exist.');
+  if (state.seats[seat]) refuse('That seat is taken.');
+  let stack = state.bank[user.id];
+  if (stack === undefined) {
+    stack = state.config.startingChips;
+    state.ledger[user.id] = { username: user.username, bought: stack };
+  }
+  delete state.bank[user.id];
+  state.seats[seat] = { userId: user.id, username: user.username, stack, sittingOut: false, leaving: false, missed: 0 };
+  wake(state, now);
+}
+
+export function stand(state, userId, now) {
+  const seat = mySeat(state, userId);
+  const player = handActive(state) ? state.hand.players.find((p) => p.seat === seat) : null;
+  if (!player) {
+    vacate(state, seat);
+    return;
+  }
+  state.seats[seat].leaving = true;
+  if (player.folded || player.allIn || state.hand.phase === 'runout') return;
+  if (state.hand.phase === 'cutting') return; // folded as soon as the cards are out
+  foldPlayer(state, player, now);
+}
+
+function vacate(state, seat) {
+  const s = state.seats[seat];
+  state.bank[s.userId] = s.stack;
+  state.seats[seat] = null;
+}
+
+export function setSittingOut(state, userId, out, now) {
+  const s = state.seats[mySeat(state, userId)];
+  s.sittingOut = !!out;
+  s.missed = 0;
+  wake(state, now);
+}
+
+export function rebuy(state, userId, now) {
+  const seat = mySeat(state, userId);
+  if (state.seats[seat].stack > 0 || (handActive(state) && state.hand.players.some((p) => p.seat === seat))) {
+    refuse('You can rebuy once you are out of chips.');
+  }
+  state.seats[seat].stack = state.config.startingChips;
+  state.seats[seat].sittingOut = false;
+  state.ledger[userId].bought += state.config.startingChips;
+  wake(state, now);
+}
+
+export function startGame(state, userId, now) {
+  mySeat(state, userId);
+  if (readyCount(state) < 2) refuse('You need at least two players.');
+  state.running = true;
+  wake(state, now);
+}
+
+function wake(state, now) {
+  if (state.running && !handActive(state) && !state.deadline && readyCount(state) >= 2) state.deadline = now + WAIT.firstHand;
+}
+
+/* ---------- Dealing ---------- */
+
+export const shouldDeal = (state, now) =>
+  state.running && !handActive(state) && state.deadline !== null && now >= state.deadline && readyCount(state) >= 2;
+
+// Step one: the deck is already shuffled and sealed. Show the seals and ask for cuts.
+export function openHand(state, deck, now) {
+  if (handActive(state)) refuse('A hand is already being played.');
+  const count = state.seats.length;
+  const ready = state.seats.map((s, i) => (isReady(s) ? i : -1)).filter((i) => i >= 0);
+  if (ready.length < 2) refuse('You need at least two players.');
+
+  if (state.button === null) {
+    state.button = ready[randomInt(ready.length)];
+  } else {
+    let next = state.button;
+    do next = (next + 1) % count; while (!ready.includes(next));
+    state.button = next;
+  }
+  // Seats in dealing order: left of the button first, the button last.
+  const order = Array.from({ length: count }, (_, i) => (state.button + 1 + i) % count).filter((i) => ready.includes(i));
+
+  state.handNumber += 1;
+  state.hand = {
+    id: deck.handId, number: state.handNumber, phase: 'cutting', stage: 'preflop', button: state.button, order,
+    slots: deck.slots, seals: deck.seals, cuts: [], cut: null,
+    players: order.map((seat) => ({
+      seat, userId: state.seats[seat].userId, folded: false, allIn: false, bet: 0, contributed: 0, facedBet: null, lastAction: null
+    })),
+    boardCount: 0, currentBet: 0, minRaise: state.config.bigBlind, toAct: null, revealed: false, results: null
+  };
+  state.deadline = now + WAIT.cutting;
+}
+
+export function addCut(state, userId, handId, value) {
+  const hand = state.hand;
+  if (!hand || hand.phase !== 'cutting' || hand.id !== handId) return;
+  const player = hand.players.find((p) => p.userId === userId);
+  if (!player || hand.cuts.some((c) => c.seat === player.seat)) return;
+  if (!Number.isInteger(value) || value < 0 || value > 51) refuse('That is not a valid cut.');
+  hand.cuts.push({ seat: player.seat, value });
+}
+
+export const cutsComplete = (state, connectedIds) =>
+  state.hand?.phase === 'cutting' &&
+  state.hand.players.every((p) => !connectedIds.has(p.userId) || state.hand.cuts.some((c) => c.seat === p.seat));
+
+// Step two: cut the sealed deck, deal, and post the blinds.
+export function dealHand(state, now) {
+  const hand = state.hand;
+  hand.cut = totalCut(hand.cuts);
+  hand.phase = 'betting';
+  const headsUp = hand.players.length === 2;
+  const small = headsUp ? 1 : 0; // heads-up, the button posts the small blind and acts first
+  const big = headsUp ? 0 : 1;
+  putIn(state, hand.players[small], state.config.smallBlind);
+  putIn(state, hand.players[big], state.config.bigBlind);
+  hand.currentBet = state.config.bigBlind;
+  moveOn(state, big, now);
+  for (const p of hand.players) {
+    if (hand.phase === 'betting' && state.seats[p.seat].leaving && !p.folded && !p.allIn) foldPlayer(state, p, now);
+  }
+}
+
+const cardAt = (hand, position) => hand.slots[(position + hand.cut) % 52];
+export const holeCards = (hand, index) => dealPositions(hand.players.length).hole[index].map((p) => cardAt(hand, p));
+export const boardCards = (hand) => dealPositions(hand.players.length).board.slice(0, hand.boardCount).map((p) => cardAt(hand, p));
+
+/* ---------- Betting ---------- */
+
+function putIn(state, player, amount) {
+  const seat = state.seats[player.seat];
+  const paid = Math.min(seat.stack, amount);
+  seat.stack -= paid;
+  player.bet += paid;
+  player.contributed += paid;
+  if (seat.stack === 0) player.allIn = true;
+}
+
+const live = (hand) => hand.players.filter((p) => !p.folded);
+const othersWhoCanAct = (hand, player) => live(hand).some((p) => p !== player && !p.allIn);
+
+function amountToCall(hand, player) {
+  // When everyone else is all-in, only their actual bets need matching.
+  const target = othersWhoCanAct(hand, player)
+    ? hand.currentBet
+    : Math.max(0, ...live(hand).filter((p) => p !== player).map((p) => p.bet));
+  return Math.max(0, target - player.bet);
+}
+
+const mustAct = (hand, p) =>
+  !p.folded && !p.allIn && (amountToCall(hand, p) > 0 || (p.facedBet === null && othersWhoCanAct(hand, p)));
+
+export function legalActions(state, seat) {
+  const hand = state.hand;
+  if (hand?.phase !== 'betting' || hand.toAct === null || hand.players[hand.toAct].seat !== seat) return null;
+  const player = hand.players[hand.toAct];
+  const stack = state.seats[seat].stack;
+  const toCall = Math.min(stack, amountToCall(hand, player));
+  const maxTo = player.bet + stack;
+  // A short all-in does not let players who already acted raise again.
+  const reopened = player.facedBet === null || hand.currentBet - player.facedBet >= hand.minRaise;
+  const canRaise = reopened && othersWhoCanAct(hand, player) && maxTo > hand.currentBet;
+  return {
+    toCall,
+    canCheck: toCall === 0,
+    raise: canRaise ? { min: Math.min(maxTo, hand.currentBet + hand.minRaise), max: maxTo } : null
+  };
+}
+
+export function act(state, userId, action, now) {
+  const seat = mySeat(state, userId);
+  const legal = legalActions(state, seat) ?? refuse('It is not your turn.');
+  const hand = state.hand;
+  if (action.handId !== hand.id) refuse('That hand is over.');
+  const player = hand.players[hand.toAct];
+
+  if (action.move === 'fold') {
+    player.folded = true;
+    player.lastAction = 'Fold';
+  } else if (action.move === 'check') {
+    if (!legal.canCheck) refuse(`You need to call ${legal.toCall}, raise or fold.`);
+    player.lastAction = 'Check';
+  } else if (action.move === 'call') {
+    if (legal.canCheck) refuse('There is nothing to call.');
+    putIn(state, player, legal.toCall);
+    player.lastAction = player.allIn ? 'All-in' : 'Call';
+  } else if (action.move === 'raise') {
+    if (!legal.raise) refuse('You cannot raise here.');
+    const to = action.to;
+    if (!Number.isInteger(to) || to < legal.raise.min || to > legal.raise.max) {
+      refuse(`Raise to between ${legal.raise.min} and ${legal.raise.max}.`);
+    }
+    const opening = hand.currentBet === 0;
+    const size = to - hand.currentBet;
+    putIn(state, player, to - player.bet);
+    if (size >= hand.minRaise) hand.minRaise = size;
+    hand.currentBet = to;
+    player.lastAction = player.allIn ? 'All-in' : opening ? 'Bet' : 'Raise';
+  } else {
+    refuse('Unknown move.');
+  }
+  player.facedBet = hand.currentBet;
+  state.seats[seat].missed = 0;
+  moveOn(state, hand.toAct, now);
+}
+
+function foldPlayer(state, player, now) {
+  const hand = state.hand;
+  player.folded = true;
+  player.lastAction = 'Fold';
+  const index = hand.players.indexOf(player);
+  if (index === hand.toAct || live(hand).length === 1 || !mustAct(hand, hand.players[hand.toAct])) moveOn(state, hand.toAct, now);
+}
+
+function moveOn(state, from, now) {
+  const hand = state.hand;
+  if (live(hand).length === 1) return finish(state, now);
+  const n = hand.players.length;
+  for (let step = 1; step <= n; step += 1) {
+    const index = (from + step) % n;
+    if (mustAct(hand, hand.players[index])) {
+      hand.toAct = index;
+      state.deadline = now + state.config.turnMs;
+      return undefined;
+    }
+  }
+  return endStreet(state, now);
+}
+
+function endStreet(state, now) {
+  const hand = state.hand;
+  hand.toAct = null;
+  if (hand.boardCount === 5) return finish(state, now);
+  if (live(hand).filter((p) => !p.allIn).length <= 1) {
+    // No more betting is possible: turn the hands over and run out the board.
+    hand.phase = 'runout';
+    hand.revealed = true;
+    state.deadline = now + WAIT.runout;
+    return undefined;
+  }
+  nextStreet(state);
+  return moveOn(state, hand.players.length - 1, now); // first live player left of the button
+}
+
+function nextStreet(state) {
+  const hand = state.hand;
+  hand.boardCount = hand.boardCount === 0 ? 3 : hand.boardCount + 1;
+  hand.stage = STAGES[hand.boardCount - 2];
+  hand.currentBet = 0;
+  hand.minRaise = state.config.bigBlind;
+  for (const p of hand.players) {
+    p.bet = 0;
+    p.facedBet = null;
+    if (!p.folded && !p.allIn) p.lastAction = null;
+  }
+}
+
+/* ---------- Paying out ---------- */
+
+// Splits the chips into a main pot and side pots. Folded players' chips stay in.
+export function buildPots(players) {
+  const alive = players.filter((p) => !p.folded);
+  const levels = [...new Set(alive.map((p) => p.contributed))].sort((a, b) => a - b);
+  const pots = [];
+  let previous = 0;
+  levels.forEach((level, i) => {
+    const top = i === levels.length - 1 ? Infinity : level;
+    const amount = players.reduce((sum, p) => sum + Math.max(0, Math.min(p.contributed, top) - previous), 0);
+    if (amount > 0) pots.push({ amount, eligible: alive.filter((p) => p.contributed >= level) });
+    previous = level;
+  });
+  return pots;
+}
+
+function finish(state, now) {
+  const hand = state.hand;
+  const contenders = live(hand);
+
+  // Chips nobody matched go straight back.
+  const byChips = [...hand.players].sort((a, b) => b.contributed - a.contributed);
+  const extra = byChips[0].contributed - byChips[1].contributed;
+  if (extra > 0 && !byChips[0].folded) {
+    byChips[0].contributed -= extra;
+    byChips[0].bet = Math.max(0, byChips[0].bet - extra);
+    state.seats[byChips[0].seat].stack += extra;
+  }
+
+  const contested = contenders.length > 1;
+  const ranks = new Map();
+  if (contested) {
+    hand.revealed = true;
+    const board = boardCards(hand).map((c) => c.card);
+    hand.players.forEach((p, i) => {
+      if (!p.folded) ranks.set(p, evaluate([...holeCards(hand, i).map((c) => c.card), ...board]));
+    });
+  }
+
+  hand.results = buildPots(hand.players).map((pot) => {
+    let winners = pot.eligible;
+    if (contested) {
+      const best = winners.reduce((a, b) => (compareScores(ranks.get(b).score, ranks.get(a).score) > 0 ? b : a));
+      winners = winners.filter((p) => compareScores(ranks.get(p).score, ranks.get(best).score) === 0);
+    }
+    const share = Math.floor(pot.amount / winners.length);
+    let odd = pot.amount % winners.length; // odd chips go to the first winners left of the button
+    return {
+      amount: pot.amount,
+      hand: contested ? ranks.get(winners[0]).name : null,
+      winners: winners.map((p) => {
+        const won = share + (odd > 0 ? 1 : 0);
+        odd -= 1;
+        state.seats[p.seat].stack += won;
+        return { seat: p.seat, username: state.seats[p.seat].username, amount: won, cards: contested ? ranks.get(p).cards : [] };
+      })
+    };
+  });
+
+  hand.phase = 'done';
+  hand.toAct = null;
+  state.deadline = now + (contested ? WAIT.showdown : WAIT.uncontested);
+}
+
+/* ---------- The clock ---------- */
+
+// Runs whatever is due. Dealing a new hand is left to the room, which prepares the deck.
+export function tick(state, now) {
+  if (state.deadline === null || now < state.deadline) return;
+  const hand = state.hand;
+  if (hand?.phase === 'cutting') {
+    dealHand(state, now);
+  } else if (hand?.phase === 'betting') {
+    const player = hand.players[hand.toAct];
+    const seat = state.seats[player.seat];
+    const missed = seat.missed + 1;
+    act(state, player.userId, { handId: hand.id, move: legalActions(state, player.seat).canCheck ? 'check' : 'fold' }, now);
+    seat.missed = missed;
+    if (missed >= 2) seat.sittingOut = true;
+  } else if (hand?.phase === 'runout') {
+    if (hand.boardCount < 5) {
+      nextStreet(state);
+      state.deadline = now + WAIT.runout;
+    } else {
+      finish(state, now);
+    }
+  } else {
+    state.seats.forEach((s, i) => { if (s?.leaving) vacate(state, i); });
+    if (!state.running || readyCount(state) < 2) state.deadline = null;
+  }
+}
+
+/* ---------- What one person is allowed to see ---------- */
+
+// Built field by field on purpose: anything not listed here never leaves the server.
+export function viewFor(state, userId, connectedIds, now) {
+  const hand = state.hand;
+  const you = seatOf(state, userId);
+  const dealt = hand && hand.phase !== 'cutting';
+  const reveal = (c) => ({ card: c.card, slot: c.slot, salt: c.salt });
+
+  const seats = state.seats.map((s, seat) => {
+    if (!s) return null;
+    const index = hand ? hand.players.findIndex((p) => p.seat === seat && p.userId === s.userId) : -1;
+    const p = index >= 0 ? hand.players[index] : null;
+    const visible = dealt && p && (s.userId === userId || (hand.revealed && !p.folded));
+    return {
+      username: s.username, stack: s.stack, sittingOut: s.sittingOut, leaving: s.leaving, connected: connectedIds.has(s.userId),
+      inHand: !!p, folded: !!p?.folded, allIn: !!p?.allIn, bet: p?.bet ?? 0, lastAction: p?.lastAction ?? null,
+      cards: dealt && p ? (visible ? holeCards(hand, index).map(reveal) : [null, null]) : []
+    };
+  });
+
+  const scores = Object.entries(state.ledger).map(([id, entry]) => {
+    const seat = seatOf(state, id);
+    const inPot = handActive(state) ? hand.players.find((p) => p.userId === id)?.contributed ?? 0 : 0;
+    const chips = (seat >= 0 ? state.seats[seat].stack : state.bank[id] ?? 0) + inPot;
+    return { username: entry.username, bought: entry.bought, chips, net: chips - entry.bought };
+  }).sort((a, b) => b.net - a.net);
+
+  return {
+    code: state.code, config: state.config, running: state.running, you: you < 0 ? null : you, seats, scores,
+    now, deadline: state.deadline,
+    legal: you < 0 ? null : legalActions(state, you),
+    hand: hand && {
+      id: hand.id, number: hand.number, phase: hand.phase, stage: hand.stage, button: hand.button, order: hand.order,
+      seals: hand.seals, cuts: dealt ? hand.cuts : [], cut: hand.cut,
+      board: dealt ? boardCards(hand).map(reveal) : [],
+      pot: hand.players.reduce((sum, p) => sum + p.contributed, 0),
+      currentBet: hand.currentBet, toAct: hand.toAct === null ? null : hand.players[hand.toAct].seat,
+      results: hand.results
+    }
+  };
+}

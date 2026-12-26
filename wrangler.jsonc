@@ -1,0 +1,21 @@
+{
+  // Must match the Worker's name in the Cloudflare dashboard
+  "name": "poker",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-09-01",
+  "observability": { "enabled": true },
+
+  // The website files. /lobby serves lobby.html automatically.
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+
+  // Accounts. Paste the Database ID from Storage & Databases > D1 > poker-db.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "poker-db", "database_id": "PASTE-POKER-DB-ID-HERE" }
+  ],
+
+  // Live tables, one object each. Created automatically on deploy.
+  "durable_objects": { "bindings": [{ "name": "TABLES", "class_name": "TableRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TableRoom"] }]
+
+  // INVITE_CODE is a secret: add it in the Worker's settings, never here.
+}

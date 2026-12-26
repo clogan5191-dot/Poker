@@ -1,14 +1,49 @@
 # Poker
 
-Private online Texas Hold'em for friends.
+Private Texas Hold'em for friends, on phones and desktops. Play money only.
+One Cloudflare Worker serves the site, a D1 database holds accounts, and each live table
+is a Durable Object.
 
-## Stack
+## How the deck is kept fair
 
-- Next.js web app
-- TypeScript
-- Shared poker engine package
-- Responsive UI primitives
+1. The server shuffles all 52 cards with cryptographic random numbers and an unbiased Fisher-Yates shuffle.
+2. It sends every player a seal (a salted SHA-256 hash) for each card before anything is dealt.
+3. Each player's browser then picks a random cut. The cuts are added together and applied to the sealed deck.
+4. After the hand, each browser checks every card it saw against the seals.
 
-## Start
+The code is in `public/js/fair.js`, which the server and the browser both run.
+Each player is only sent cards they are allowed to see (`viewFor` in `src/game/engine.js`).
 
-Install dependencies with `pnpm install`, then run `pnpm dev`.
+## Files
+
+- `src/worker.js`: web requests
+- `src/auth.js`: accounts and sessions
+- `src/table-room.js`: live tables
+- `src/game/`: rules and hand ranking
+- `public/`: pages, styles and browser code
+- `schema.sql`: database tables
+
+## Run it on a computer
+
+Needs Node 22. In the project folder:
+
+    npm install
+    cp .dev.vars.example .dev.vars
+    npm run db:local
+    npm run dev
+
+`npm test` runs the rules and fairness tests.
+
+## Put it on Cloudflare
+
+1. In Storage & Databases > D1, create a database called `poker-db`. Paste `schema.sql` into its Console and run it.
+2. Copy the Database ID into `wrangler.jsonc`, then commit and push.
+3. In Workers, create a Worker called `poker` from this GitHub repo. The deploy command is `npx wrangler deploy`.
+4. In the Worker's Settings, add a **secret** called `INVITE_CODE`. Friends need it to create an account. Use something hard to guess.
+5. Later, add your own domain under Settings > Domains & Routes.
+
+## House rules
+
+2,000 starting chips, 10/20 blinds, 30 seconds a turn. Change them at the top of `src/game/engine.js`; new tables use the new values.
+The dealer button moves to the next active player each hand. New players join on the next hand without posting an extra blind.
+There is no password reset yet.

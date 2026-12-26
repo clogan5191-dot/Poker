@@ -1,13 +1,14 @@
 {
   "name": "poker",
   "private": true,
-  "version": "0.1.0",
-  "packageManager": "pnpm@9.15.4",
+  "type": "module",
   "scripts": {
-    "dev": "pnpm --filter web dev",
-    "build": "pnpm --filter web build",
-    "lint": "pnpm --filter web lint",
-    "typecheck": "pnpm --filter web typecheck",
-    "test": "pnpm --filter web test"
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test \"test/*.test.js\"",
+    "db:local": "wrangler d1 execute poker-db --local --file=schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

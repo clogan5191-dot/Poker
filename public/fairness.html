@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a1210">
+  <title>Fairness – Poker</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/js/fairness.js"></script>
+</head>
+<body>
+  <main class="page narrow prose">
+    <p><a href="/lobby">Back to the lobby</a></p>
+    <h1>How the shuffle stays fair</h1>
+    <p class="lead">Every hand gets a freshly shuffled deck. Nothing looks at your cards, your chips or how long you’ve been losing.</p>
+    <h2>What happens each hand</h2>
+    <ol>
+      <li><strong>Shuffle.</strong> The server puts all 52 cards in a random order, using the same kind of random numbers that protect online banking. Every order is equally likely.</li>
+      <li><strong>Seal.</strong> Each card gets a digital fingerprint, called a seal, and all 52 are sent to your browser. They don’t give the cards away, but changing a card would break its seal.</li>
+      <li><strong>Cut.</strong> Then each player’s browser picks a random place to cut the deck. The order was locked before anyone cut, so it couldn’t be stacked for a particular player.</li>
+      <li><strong>Deal.</strong> Cards come off the top in the normal order. After the hand, your browser checks every card you saw against its seal.</li>
+    </ol>
+    <p>You can see the checks for each hand at the table, under “Scores and fairness”. Cards that were folded or never dealt stay hidden, just like a home game.</p>
+    <h2>Test the shuffle yourself</h2>
+    <p>This runs the same shuffle code the table uses, in your browser, and counts what comes out.</p>
+    <p><button class="primary" id="run">Shuffle 100,000 decks</button></p>
+    <div id="results" aria-live="polite"></div>
+    <h2>Why random can feel wrong</h2>
+    <p>Real randomness is streaky. You’ll miss the flop with two unpaired cards about two times in three. Pocket aces lose to one random hand about 15% of the time. Online you also see far more hands an hour than at a kitchen table, so the painful ones come around more often.</p>
+    <h2>What this can’t prove</h2>
+    <p>The seals show that the deck wasn’t changed once it was locked, and the cuts stop it being arranged for one player. They can’t stop friends telling each other their cards, and whoever runs the site controls the server it runs on.</p>
+  </main>
+</body>
+</html>

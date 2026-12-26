@@ -8,9 +8,9 @@
   // The website files. /lobby serves lobby.html automatically.
   "assets": { "directory": "./public", "binding": "ASSETS" },
 
-  // Accounts. Paste the Database ID from Storage & Databases > D1 > poker-db.
+  // Accounts. The ID is from Storage & Databases > D1 > poker-db.
   "d1_databases": [
-    { "binding": "DB", "database_name": "poker-db", "database_id": "PASTE-POKER-DB-ID-HERE" }
+    { "binding": "DB", "database_name": "poker-db", "database_id": "398c87fe-0161-45f3-ac14-76a26c6f6404" }
   ],
 
   // Live tables, one object each. Created automatically on deploy.

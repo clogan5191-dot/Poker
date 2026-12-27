@@ -44,11 +44,12 @@ Needs Node 22. In the project folder:
 
 ## House rules
 
-2,000 starting chips, 10/20 blinds, 30 seconds a turn. Change them at the top of `src/game/engine.js`; new tables use the new values.
+2,000 starting chips, blinds from 10/20 going up every 15 minutes of play, 30 seconds a turn. Change them at the top of `src/game/engine.js`; new tables use the new values.
 The dealer button moves to the next active player each hand. New players join on the next hand without posting an extra blind.
 Each player gets one rebuy, offered when they run out of chips. When one person has every chip and nobody can rebuy, they win
 and anyone seated can start a new game. If the game is only waiting on rebuy choices, players get 60 seconds to decide.
 Once knockouts leave three players, anyone already away is out and their chips go into the next pot. From then on, a player
 can miss three deals before the same happens to them. If only one player is left at the table, the others get three minutes to return.
-Admins can pause a game. List their usernames under `ADMINS` in `wrangler.jsonc`.
-There is no password reset yet.
+Admins can pause a game, start tables and reset passwords. List their usernames under `ADMINS` in `wrangler.jsonc`.
+Only admins can start a table. Tables are named by date, such as `DEC-27-26-1`.
+To reset a password, an admin taps Reset next to the player's name in the lobby and sends them the link.

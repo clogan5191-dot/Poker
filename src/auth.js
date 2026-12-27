@@ -38,6 +38,10 @@ function readCredentials(body) {
   return { username, usernameKey: username.toLowerCase(), key };
 }
 
+// Admins are listed in wrangler.jsonc. Usernames are unique whatever their capitals.
+export const isAdmin = (env, username) =>
+  (env.ADMINS ?? '').toLowerCase().split(',').map((name) => name.trim()).includes(username.toLowerCase());
+
 async function openSession(env, userId, request) {
   const token = randomHex(32);
   const now = Date.now();
@@ -89,6 +93,56 @@ export async function signOut(request, env) {
   const token = readToken(request);
   if (token) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run();
   return cookie(request, '', 0);
+}
+
+/* ---------- Password reset links ---------- */
+
+// A link is signed with the player's current password hash, so it stops working as soon
+// as the password changes. That makes it single-use without storing anything.
+const LINK_HOURS = 24;
+
+async function signReset(env, user, expires) {
+  const text = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', text.encode(`${user.password_hash}|${env.INVITE_CODE ?? ''}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, text.encode(`reset|${user.id}|${expires}`));
+  return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function createReset(env, username) {
+  const user = await env.DB.prepare('SELECT id, username, password_hash FROM users WHERE username_key = ?').bind(String(username ?? '').toLowerCase()).first();
+  if (!user) throw new HttpError(404, 'There is no player with that name.');
+  const expires = Date.now() + LINK_HOURS * 3_600_000;
+  return { username: user.username, token: `${user.id}.${expires}.${await signReset(env, user, expires)}` };
+}
+
+async function readReset(env, token) {
+  const [id = '', expires = '', signature = ''] = String(token ?? '').split('.');
+  const user = await env.DB.prepare('SELECT id, username, username_key, password_hash FROM users WHERE id = ?').bind(id).first();
+  if (!user || !(Number(expires) > Date.now()) || !sameText(signature, await signReset(env, user, expires))) {
+    throw new HttpError(400, 'This link has expired or was already used. Ask for a new one.');
+  }
+  return user;
+}
+
+export async function checkReset(request, env, body) {
+  await limit(env, `reset:${address(request)}`, 30);
+  return { username: (await readReset(env, body.token)).username };
+}
+
+export async function finishReset(request, env, body) {
+  await limit(env, `reset:${address(request)}`, 30);
+  const user = await readReset(env, body.token);
+  const { key } = readCredentials({ username: user.username, key: body.key });
+  const salt = randomHex(16);
+  // Checking the old hash again means two people can't use the same link at once.
+  const changed = await env.DB.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ? AND password_hash = ?')
+    .bind(salt, await sha256(`${salt}|${key}`), user.id, user.password_hash).run();
+  if (!changed.meta.changes) throw new HttpError(400, 'This link has expired or was already used. Ask for a new one.');
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+    env.DB.prepare('DELETE FROM attempts WHERE key LIKE ?').bind(`signin:%:${user.username_key}`)
+  ]);
+  return openSession(env, user.id, request);
 }
 
 export async function currentUser(request, env) {

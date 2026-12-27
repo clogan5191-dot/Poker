@@ -12,23 +12,21 @@
 <body>
   <main class="page narrow">
     <header class="bar"><span>Playing as <strong id="me"></strong></span> <button class="link" id="out">Sign out</button></header>
-    <h1>Pick a table</h1>
+    <h1>Lobby</h1>
     <p class="error" id="error" role="alert"></p>
-    <div class="split">
-      <section>
-        <h2>Start one</h2>
-        <p>You’ll get a table and a link to send your friends.</p>
-        <button class="primary" id="create">Create a table</button>
-      </section>
-      <section>
-        <h2>Join one</h2>
-        <form id="join" class="stack">
-          <label>Table code <input name="code" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" required></label>
-          <button>Join table</button>
-        </form>
-      </section>
-    </div>
-    <section id="recent" hidden><h2>Recent tables</h2><ul class="tables" id="tables"></ul></section>
+    <section class="box">
+      <h2>Tables</h2>
+      <ul class="tables" id="open"></ul>
+      <p class="note" id="waiting" hidden>No table yet. It’ll show up here as soon as an admin starts one.</p>
+      <button class="primary" id="create" hidden>Start a new table</button>
+    </section>
+    <section class="box" id="players" hidden>
+      <h2>Players</h2>
+      <p class="note">Forgot a password? Tap Reset next to the name and send them the link.</p>
+      <div id="link" class="linkbox" hidden></div>
+      <ul class="tables" id="names"></ul>
+    </section>
+    <section id="recent" hidden><h2>Earlier tables</h2><ul class="tables" id="tables"></ul></section>
     <p><a href="/fairness">How the shuffle stays fair</a></p>
   </main>
 </body>

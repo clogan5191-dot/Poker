@@ -22,6 +22,16 @@ export async function api(path, body) {
   return data;
 }
 
+// Opens the phone's share sheet, or copies the link on a computer. Returns true if it copied.
+export async function shareLink(title, url) {
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    await navigator.share({ title, url }).catch((error) => { if (error.name !== 'AbortError') throw error; });
+    return false;
+  }
+  await navigator.clipboard.writeText(url);
+  return true;
+}
+
 export const loginUrl = () => `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
 
 const SUITS = { c: ['♣', 'clubs'], d: ['♦', 'diamonds'], h: ['♥', 'hearts'], s: ['♠', 'spades'] };

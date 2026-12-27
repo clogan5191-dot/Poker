@@ -10,6 +10,7 @@ $('switch').onclick = () => {
   $('submit').textContent = creating ? 'Create account' : 'Sign in';
   $('switch').textContent = creating ? 'Already have an account? Sign in' : 'New here? Create an account';
   $('invite').hidden = !creating;
+  $('forgot').hidden = creating;
   form.invite.required = creating;
   form.password.autocomplete = creating ? 'new-password' : 'current-password';
   $('error').textContent = '';

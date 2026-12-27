@@ -3,7 +3,9 @@
 import { dealPositions, randomInt, totalCut } from '../../public/js/fair.js';
 import { compareScores, evaluate } from './hands.js';
 
-export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000, rebuys: 1, finalPlayers: 3, missableDeals: 3 };
+export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000, rebuys: 1, finalPlayers: 3, missableDeals: 3, blindMs: 15 * 60_000 };
+// Each step lasts blindMs. The last one stays until the game ends.
+export const BLINDS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000]];
 const WAIT = { cutting: 2500, runout: 1700, showdown: 8000, uncontested: 4000, firstHand: 1200, rebuyChoice: 60_000, alone: 180_000 };
 const STAGES = ['preflop', 'flop', 'turn', 'river'];
 
@@ -25,6 +27,8 @@ export function createTable(code) {
     aloneBy: null,  // when one player is waiting for missing people to come back
     final: false,   // the final three has started
     outsSeen: 0,
+    blindLevel: 0,
+    blindsUpAt: null,
     pausedAt: null,
     hand: null,
     deadline: null // when the table acts by itself: turn timer, next card, next hand
@@ -181,7 +185,7 @@ export function setPaused(state, paused, realNow) {
     state.pausedAt ??= realNow;
   } else if (state.pausedAt) {
     const gap = realNow - state.pausedAt;
-    for (const key of ['deadline', 'decideBy', 'aloneBy']) if (state[key]) state[key] += gap;
+    for (const key of ['deadline', 'decideBy', 'aloneBy', 'blindsUpAt']) if (state[key]) state[key] += gap;
     state.pausedAt = null;
   }
 }
@@ -237,6 +241,7 @@ export function newGame(state, userId, now) {
   state.winner = null;
   state.final = false;
   state.outsSeen = 0;
+  setBlinds(state, 0, null);
   state.hand = null;
   state.running = true;
   wake(state, now);
@@ -264,9 +269,24 @@ function wake(state, now) {
 export const shouldDeal = (state, now) =>
   state.running && !handActive(state) && state.deadline !== null && now >= state.deadline && readyCount(state) >= 2;
 
+function setBlinds(state, level, upAt) {
+  if (!state.config.blindMs) return; // tables made before blinds went up
+  state.blindLevel = level;
+  state.blindsUpAt = upAt;
+  [state.config.smallBlind, state.config.bigBlind] = BLINDS[level];
+}
+
+// Blinds only change between hands, one step at a time, so a long break never skips ahead.
+function raiseBlinds(state, now) {
+  const next = now + state.config.blindMs;
+  if (!state.blindsUpAt) setBlinds(state, state.blindLevel, next);
+  else if (now >= state.blindsUpAt) setBlinds(state, Math.min(state.blindLevel + 1, BLINDS.length - 1), next);
+}
+
 // Step one: the deck is already shuffled and sealed. Show the seals and ask for cuts.
 export function openHand(state, deck, now) {
   if (handActive(state)) refuse('A hand is already being played.');
+  if (state.config.blindMs) raiseBlinds(state, now);
   const forfeits = collectForfeits(state);
   const count = state.seats.length;
   const ready = state.seats.map((s, i) => (isReady(state, s) ? i : -1)).filter((i) => i >= 0);
@@ -600,6 +620,7 @@ export function viewFor(state, userId, connectedIds, now) {
     code: state.code, config: state.config, running: state.running, you: you < 0 ? null : you, seats, scores,
     now, deadline: state.pausedAt ? null : state.deadline, decideBy: state.pausedAt ? null : state.decideBy ?? null,
     aloneBy: state.pausedAt ? null : state.aloneBy ?? null, paused: !!state.pausedAt,
+    blindsUpAt: state.pausedAt || !state.running || state.blindLevel === BLINDS.length - 1 ? null : state.blindsUpAt ?? null,
     away: state.running && inFinal(state)
       ? awayHolders(state).map((id) => ({ username: state.ledger[id].username, dealsLeft: state.config.missableDeals - (state.ledger[id].missedDeals ?? 0) })) : [],
     winner: state.winner ? { username: state.winner.username, chips: state.winner.chips } : null,

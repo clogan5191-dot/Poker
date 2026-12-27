@@ -1,4 +1,4 @@
-import { $, api, cardEl, h, loginUrl } from './ui.js';
+import { $, api, cardEl, h, loginUrl, shareLink } from './ui.js';
 import { randomInt, verifyHand } from './fair.js';
 
 const code = (new URLSearchParams(location.search).get('code') ?? '').toUpperCase();
@@ -23,7 +23,9 @@ function connect() {
     const message = JSON.parse(data);
     if (message.type === 'error') { sentTurn = ''; toast(message.message); renderControls(); return; }
     retry = 0;
+    const before = view?.running && view.config.bigBlind;
     view = message.view;
+    if (before && view.running && view.config.bigBlind > before) toast(`Blinds are now ${view.config.smallBlind}/${view.config.bigBlind}.`);
     clockOffset = view.now - Date.now();
     trackFairness();
     render();
@@ -129,11 +131,14 @@ function renderSeats() {
   moveTimer();
 }
 
+const minutes = (until) => {
+  const left = Math.max(0, Math.ceil((until - Date.now() - clockOffset) / 1000));
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+};
+
 function moveTimer() {
-  if ($('alone') && view.aloneBy) {
-    const left = Math.max(0, Math.ceil((view.aloneBy - Date.now() - clockOffset) / 1000));
-    $('alone').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-  }
+  if ($('blinds')) $('blinds').textContent = `Blinds ${view.config.smallBlind}/${view.config.bigBlind}${!view.blindsUpAt ? '' : view.blindsUpAt - Date.now() - clockOffset > 0 ? ` · up in ${minutes(view.blindsUpAt)}` : ' · up next hand'}`;
+  if ($('alone') && view.aloneBy) $('alone').textContent = minutes(view.aloneBy);
   if ($('choice') && view.decideBy) $('choice').textContent = `${Math.max(0, Math.ceil((view.decideBy - Date.now() - clockOffset) / 1000))}s`;
   const bar = $('timer');
   if (!bar || !view.deadline) return;
@@ -156,7 +161,7 @@ function renderCentre() {
       if (hand.phase === 'done') {
         lines.push(...hand.results.map((r) => h('p', { class: 'result' },
           `${r.winners.map((w) => w.username).join(' and ')} ${r.winners.length > 1 ? 'split' : 'won'} ${money(r.amount)}${r.hand ? ` · ${r.hand}` : ''}`)));
-      } else lines.push(h('p', { class: 'pot' }, 'Pot ', h('strong', {}, money(hand.pot))));
+      } else lines.push(h('p', { class: 'pot' }, 'Pot ', h('strong', {}, money(hand.pot))), h('p', { class: 'blinds', id: 'blinds' }));
     }
     if (view.decideBy) lines.push(h('p', { class: 'note' }, 'Waiting for rebuys: ', h('strong', { id: 'choice' })));
   } else if (view.winner) {
@@ -256,12 +261,7 @@ $('menu').onclick = () => { if (view) { renderPanel(); $('panel').showModal(); }
 /* ---------- Start ---------- */
 
 $('share').textContent = `Invite · ${code}`;
-$('share').onclick = async () => {
-  try {
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Poker', url: location.href });
-    else { await navigator.clipboard.writeText(location.href); toast('Table link copied.'); }
-  } catch (error) { if (error.name !== 'AbortError') toast(`Table code: ${code}`); }
-};
+$('share').onclick = () => shareLink('Poker', location.href).then((copied) => { if (copied) toast('Table link copied.'); }).catch(() => toast(`This table is ${code}`));
 api(`/tables/${encodeURIComponent(code)}`).then(connect).catch((error) => {
   if (error.status === 401) location.href = loginUrl();
   else $('centre').replaceChildren(h('p', { class: 'note' }, error.message), h('a', { class: 'button', href: '/lobby' }, 'Back to the lobby'));

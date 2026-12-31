@@ -49,5 +49,5 @@ test('chips sound when a short all-in call ends the hand, whoever wins', () => {
 test('the chip sound is audible and never clips', () => {
   const samples = chipSamples(48_000);
   const peak = Math.max(...samples.map(Math.abs));
-  assert.ok(samples.every(Number.isFinite) && peak > 0.49 && peak < 0.51);
+  assert.ok(samples.every(Number.isFinite) && peak > 0.29 && peak < 0.31);
 });

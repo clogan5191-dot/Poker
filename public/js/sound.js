@@ -21,21 +21,28 @@ if (typeof window !== 'undefined') for (const event of ['pointerup', 'click', 'k
 
 const ready = () => on && context?.state === 'running';
 
-// A handful of clay chips landing: short bright clicks, bunched up at the start.
+// A handful of clay chips landing on felt: soft, low clacks, bunched up at the start.
 export function chipSamples(rate, random = Math.random) {
   const samples = new Float32Array(Math.round(rate * 0.55));
-  for (let chip = 0; chip < 9; chip += 1) {
-    const start = Math.round(rate * (0.4 * (chip / 9) ** 1.4 + random() * 0.02));
-    const pitch = 2300 + random() * 1900;
-    const level = (1 - chip / 14) * (0.6 + random() * 0.4);
+  for (let chip = 0; chip < 7; chip += 1) {
+    const start = Math.round(rate * (0.36 * (chip / 7) ** 1.4 + random() * 0.02));
+    const pitch = 750 + random() * 600;
+    const level = (1 - chip / 10) * (0.6 + random() * 0.4);
     for (let i = 0; i < rate * 0.09 && start + i < samples.length; i += 1) {
       const t = i / rate;
-      const ring = Math.sin(2 * Math.PI * pitch * t) + 0.6 * Math.sin(2 * Math.PI * pitch * 1.52 * t);
-      samples[start + i] += level * (ring * Math.exp(-t * 75) + (random() * 2 - 1) * Math.exp(-t * 320));
+      const ring = Math.sin(2 * Math.PI * pitch * t) + 0.35 * Math.sin(2 * Math.PI * pitch * 1.52 * t);
+      const knock = (random() * 2 - 1) * Math.exp(-t * 220);
+      samples[start + i] += level * (1 - Math.exp(-t * 900)) * (ring * Math.exp(-t * 70) + 0.8 * knock); // eases in, so no click
     }
   }
+  // Two passes of a gentle filter take the hiss off the top.
+  const keep = Math.exp((-2 * Math.PI * 1500) / rate);
+  for (let pass = 0; pass < 2; pass += 1) {
+    let last = 0;
+    for (let i = 0; i < samples.length; i += 1) { last = samples[i] * (1 - keep) + last * keep; samples[i] = last; }
+  }
   const peak = samples.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
-  return samples.map((x) => (x / peak) * 0.5);
+  return samples.map((x) => (x / peak) * 0.3);
 }
 
 export function playChips() {

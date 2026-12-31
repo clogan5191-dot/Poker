@@ -95,7 +95,8 @@ input:not([type=range]) { font: inherit; color: var(--text); background: #0d1815
   .centre { top: 43%; } .bet.p0 { top: 64%; }
   .p1 { --x: 24%; --y: 82%; } .p2 { --x: 7%; --y: 58%; } .p3 { --x: 12%; --y: 28%; } .p4 { --x: 35%; --y: 11%; } .p5 { --x: 65%; --y: 11%; } .p6 { --x: 88%; --y: 28%; } .p7 { --x: 93%; --y: 58%; } .p8 { --x: 76%; --y: 82%; }
 }
-.controls { width: 100%; max-width: 36rem; margin: 0 auto; padding: .6rem 1rem calc(.8rem + env(safe-area-inset-bottom)); min-height: 158px; display: flex; flex-direction: column; justify-content: flex-end; gap: .5rem; text-align: center; }
+.controls { width: 100%; max-width: 36rem; margin: 0 auto; padding: .6rem 1rem calc(.8rem + env(safe-area-inset-bottom)); min-height: 192px; display: flex; flex-direction: column; justify-content: flex-end; gap: .5rem; text-align: center; }
+.best { margin: 0 0 auto; line-height: 1.4; color: var(--muted); } .best strong { color: #ffe7a3; }
 .moves { display: flex; gap: .5rem; } .moves button { flex: 1; min-height: 52px; padding: .4rem; }
 .raise { background: var(--amber); border-color: var(--amber); color: #2b1d00; } .fold { color: #ffb3c0; }
 .sizes { display: flex; gap: .4rem; } .sizes button { flex: 1; min-height: 40px; padding: .2rem; font-size: .88rem; }

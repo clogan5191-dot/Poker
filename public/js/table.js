@@ -188,6 +188,7 @@ function renderControls() {
   const { you, seats, hand, legal, running, config } = view;
   const me = you === null ? null : seats[you];
   const button = (text, onclick, cls = '', disabled = false) => h('button', { onclick, class: cls, disabled }, text);
+  const best = view.yourHand ? h('p', { class: 'best' }, 'Your hand: ', h('strong', {}, view.yourHand)) : [];
   const sliding = document.activeElement?.id === 'slider';
 
   if (!me) return box.replaceChildren(h('p', { class: 'note' }, 'Tap an empty seat to join the game.'));
@@ -218,7 +219,7 @@ function renderControls() {
       rows.push(h('div', { class: 'moves' }, button('Fold', move('fold'), 'fold', answered),
         legal.canCheck ? button('Check', move('check'), 'primary', answered) : button(`${legal.toCall === me.stack ? 'All-in' : 'Call'} ${money(legal.toCall)}`, move('call'), 'primary', answered)));
     }
-    return box.replaceChildren(...rows);
+    return box.replaceChildren(...[best, rows].flat());
   }
 
   const playing = hand && hand.phase !== 'done' && me.inHand;
@@ -231,7 +232,7 @@ function renderControls() {
   } else if (!running && seats.filter((s) => s && s.stack > 0 && !s.sittingOut).length > 1) row.push(button('Deal the first hand', () => send({ type: 'start' }), 'primary'));
   if (me.stack > 0 || playing) row.push(me.sittingOut ? button('I’m back', () => send({ type: 'sit-out', out: false }), 'primary') : button('Sit out', () => send({ type: 'sit-out', out: true })));
   row.push(button('Leave seat', () => { if (!playing || confirm('Leave now? You’ll fold this hand, but keep the rest of your chips.')) send({ type: 'stand' }); }));
-  return box.replaceChildren(h('div', { class: 'moves quiet' }, row));
+  return box.replaceChildren(...[best, h('div', { class: 'moves quiet' }, row)].flat());
 }
 
 /* ---------- Scores and fairness ---------- */

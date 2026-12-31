@@ -53,6 +53,13 @@ export function evaluate(cards) {
   return { ...best, name: describe(best.score) };
 }
 
+// The name of the best hand so far. Before the flop that is just a pair or a high card.
+export function handName(cards) {
+  if (cards.length >= 5) return evaluate(cards).name;
+  const [a, b] = cards.map((c) => RANKS.indexOf(c[0]) + 2).sort((x, y) => y - x);
+  return describe(a === b ? [1, a] : [0, a, b]);
+}
+
 export function describe([category, a, b]) {
   switch (category) {
     case 8: return a === 14 ? 'Royal flush' : `Straight flush, ${WORDS[a]} high`;

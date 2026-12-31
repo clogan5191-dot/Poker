@@ -1,7 +1,7 @@
 // The rules of one table: seats, blinds, betting, pots and what each player may see.
 // Nothing here talks to the network or the clock; the table room passes both in.
 import { dealPositions, randomInt, totalCut } from '../../public/js/fair.js';
-import { compareScores, evaluate } from './hands.js';
+import { compareScores, evaluate, handName } from './hands.js';
 
 export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000, rebuys: 1, finalPlayers: 3, missableDeals: 3, blindMs: 15 * 60_000 };
 // Each step lasts blindMs. The last one stays until the game ends.
@@ -609,6 +609,10 @@ export function viewFor(state, userId, connectedIds, now) {
     };
   });
 
+  // Worked out only from this person's own cards and the board.
+  const mine = dealt && you >= 0 ? hand.players.findIndex((p) => p.seat === you && p.userId === userId && !p.folded) : -1;
+  const yourHand = mine < 0 ? null : handName([...holeCards(hand, mine), ...boardCards(hand)].map((c) => c.card));
+
   const scores = Object.entries(state.ledger).map(([id, entry]) => {
     const seat = seatOf(state, id);
     const inPot = handActive(state) ? hand.players.find((p) => p.userId === id)?.contributed ?? 0 : 0;
@@ -617,7 +621,7 @@ export function viewFor(state, userId, connectedIds, now) {
   }).sort((a, b) => b.net - a.net);
 
   return {
-    code: state.code, config: state.config, running: state.running, you: you < 0 ? null : you, seats, scores,
+    code: state.code, config: state.config, running: state.running, you: you < 0 ? null : you, yourHand, seats, scores,
     now, deadline: state.pausedAt ? null : state.deadline, decideBy: state.pausedAt ? null : state.decideBy ?? null,
     aloneBy: state.pausedAt ? null : state.aloneBy ?? null, paused: !!state.pausedAt,
     blindsUpAt: state.pausedAt || !state.running || state.blindLevel === BLINDS.length - 1 ? null : state.blindsUpAt ?? null,

@@ -167,6 +167,34 @@ function warnTurn() {
 }
 setInterval(moveTimer, 200);
 
+// Pairs and sets first, then high to low, so the hand reads at a glance.
+const RANK_ORDER = '23456789TJQKA';
+function inOrder(cards) {
+  const count = (c) => cards.filter((other) => other[0] === c[0]).length;
+  return [...cards].sort((a, b) => count(b) - count(a) || RANK_ORDER.indexOf(b[0]) - RANK_ORDER.indexOf(a[0]));
+}
+
+// Who won, with what. Pots won by the same people are added together; side pots get a smaller line.
+function winnerBanner(results) {
+  const pots = [];
+  for (const r of results) {
+    const names = r.winners.map((w) => w.username).join(' and ');
+    const same = pots.find((p) => p.names === names);
+    if (same) same.amount += r.amount;
+    else pots.push({ names, amount: r.amount, hand: r.hand, winners: r.winners });
+  }
+  const line = (p) => `${p.names} ${p.winners.length > 1 ? 'split' : 'wins'} ${money(p.amount)}`;
+  const [main, ...side] = pots;
+  const first = !shown.has('winner'); // only pop in once, not on every update
+  shown.add('winner');
+  return h('div', { class: first ? 'winner new' : 'winner' },
+    h('p', { class: 'who' }, line(main)),
+    h('p', { class: 'what' }, main.hand ?? 'Everyone else folded'),
+    // No room for these on a phone when there are side pots; the board still lights up.
+    !side.length && main.winners.length === 1 && main.winners[0].cards.length > 0 && h('div', { class: 'five' }, inOrder(main.winners[0].cards).map((c) => cardEl(c))),
+    side.map((p) => h('p', { class: 'side' }, `${line(p)} · ${p.hand}`)));
+}
+
 function renderCentre() {
   const { hand, seats, running, config } = view;
   const seated = seats.filter(Boolean).length;
@@ -178,8 +206,7 @@ function renderCentre() {
       lines.push(h('div', { class: 'board' }, Array.from({ length: 5 }, (_, i) =>
         (hand.board[i] ? drawCard(hand.board[i], best, i < 3 ? i : 0) : h('span', { class: 'card slot' })))));
       if (hand.phase === 'done') {
-        lines.push(...hand.results.map((r) => h('p', { class: 'result' },
-          `${r.winners.map((w) => w.username).join(' and ')} ${r.winners.length > 1 ? 'split' : 'won'} ${money(r.amount)}${r.hand ? ` · ${r.hand}` : ''}`)));
+        lines.push(winnerBanner(hand.results));
       } else lines.push(h('p', { class: 'pot' }, 'Pot ', h('strong', {}, money(hand.pot))), h('p', { class: 'blinds', id: 'blinds' }));
     }
     if (view.decideBy) lines.push(h('p', { class: 'note' }, 'Waiting for rebuys: ', h('strong', { id: 'choice' })));

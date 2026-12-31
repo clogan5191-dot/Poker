@@ -6,7 +6,7 @@ import { compareScores, evaluate } from './hands.js';
 export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000, rebuys: 1, finalPlayers: 3, missableDeals: 3, blindMs: 15 * 60_000 };
 // Each step lasts blindMs. The last one stays until the game ends.
 export const BLINDS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000]];
-const WAIT = { cutting: 2500, runout: 1700, showdown: 8000, uncontested: 4000, firstHand: 1200, rebuyChoice: 60_000, alone: 180_000 };
+const WAIT = { cutting: 2500, runout: 1700, showdown: 5000, uncontested: 4000, firstHand: 1200, rebuyChoice: 60_000, alone: 180_000 };
 const STAGES = ['preflop', 'flop', 'turn', 'river'];
 
 export class GameError extends Error {}

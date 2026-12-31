@@ -1,5 +1,6 @@
 import { $, api, cardEl, h, loginUrl, shareLink } from './ui.js';
 import { randomInt, verifyHand } from './fair.js';
+import { chipsWentIn, playChips, playTick, playWarning, setSound, soundOn } from './sound.js';
 
 const code = (new URLSearchParams(location.search).get('code') ?? '').toUpperCase();
 const money = (n) => n.toLocaleString('en-US');
@@ -10,6 +11,8 @@ let retry = 0;
 let raiseTo = null;     // what the slider is set to
 let raiseTurn = '';     // which decision that belongs to
 let sentTurn = '';      // the decision already answered, so a double tap does nothing
+const WARN_SECONDS = 10;  // when to warn you that your turn is running out
+let warnedAt = null;    // the last second a warning sounded for
 let shown = new Set();  // cards already on screen, so only new ones animate
 let shownHand = '';
 const proofs = new Map(); // what this browser recorded before each deal, and the checks after
@@ -24,6 +27,7 @@ function connect() {
     if (message.type === 'error') { sentTurn = ''; toast(message.message); renderControls(); return; }
     retry = 0;
     const before = view?.running && view.config.bigBlind;
+    if (chipsWentIn(view, message.view)) playChips();
     view = message.view;
     if (before && view.running && view.config.bigBlind > before) toast(`Blinds are now ${view.config.smallBlind}/${view.config.bigBlind}.`);
     clockOffset = view.now - Date.now();
@@ -138,6 +142,7 @@ const minutes = (until) => {
 
 function moveTimer() {
   if ($('blinds')) $('blinds').textContent = `Blinds ${view.config.smallBlind}/${view.config.bigBlind}${!view.blindsUpAt ? '' : view.blindsUpAt - Date.now() - clockOffset > 0 ? ` · up in ${minutes(view.blindsUpAt)}` : ' · up next hand'}`;
+  warnTurn();
   if ($('alone') && view.aloneBy) $('alone').textContent = minutes(view.aloneBy);
   if ($('choice') && view.decideBy) $('choice').textContent = `${Math.max(0, Math.ceil((view.decideBy - Date.now() - clockOffset) / 1000))}s`;
   const bar = $('timer');
@@ -145,6 +150,20 @@ function moveTimer() {
   const left = Math.max(0, view.deadline - Date.now() - clockOffset);
   bar.style.width = `${(left / view.config.turnMs) * 100}%`;
   bar.classList.toggle('low', left < 8000);
+}
+
+// Your last ten seconds: takes over the blinds line, with a sound at ten and ticks from five.
+function warnTurn() {
+  const left = view?.legal && view.deadline && sentTurn !== turnKey(view.hand) ? Math.ceil((view.deadline - Date.now() - clockOffset) / 1000) : Infinity;
+  const warning = left <= WARN_SECONDS;
+  document.querySelector('.seat.you')?.classList.toggle('hurry', warning);
+  $('blinds')?.classList.toggle('warn', warning);
+  if (!warning) { warnedAt = null; return; }
+  const seconds = Math.max(0, left);
+  if ($('blinds')) $('blinds').textContent = `You ${view.legal.canCheck ? 'check' : 'fold'} in ${seconds}s`;
+  if (warnedAt === null) playWarning();
+  else if (seconds < warnedAt && seconds > 0 && seconds <= 5) playTick();
+  warnedAt = seconds;
 }
 setInterval(moveTimer, 200);
 
@@ -182,6 +201,8 @@ function renderCentre() {
 
 /* ---------- Your controls ---------- */
 
+const turnKey = (hand) => `${hand.id}|${hand.stage}|${hand.currentBet}|${hand.pot}`;
+
 function renderControls() {
   const box = $('controls');
   if (!view) return;
@@ -193,7 +214,7 @@ function renderControls() {
 
   if (!me) return box.replaceChildren(h('p', { class: 'note' }, 'Tap an empty seat to join the game.'));
   if (legal) {
-    const turn = `${hand.id}|${hand.stage}|${hand.currentBet}|${hand.pot}`;
+    const turn = turnKey(hand);
     if (turn !== raiseTurn) { raiseTurn = turn; raiseTo = legal.raise?.min ?? null; }
     else if (sliding) return undefined; // don't pull the slider out from under a thumb
     const answered = sentTurn === turn;
@@ -243,6 +264,7 @@ function renderPanel() {
   const rebuy = (s) => (s.rebuys >= view.config.rebuys ? 'Used' : s.out ? 'Turned down' : 'Available');
   const list = [...proofs.values()].filter((p) => p.checks?.length).reverse();
   $('panel-body').replaceChildren(
+    h('button', { onclick: () => { setSound(!soundOn()); renderPanel(); } }, soundOn() ? 'Turn sound off' : 'Turn sound on'),
     h('h2', {}, 'Scores'),
     view.scores.length ? h('table', { class: 'data' },
       h('thead', {}, h('tr', {}, ['Player', limited ? 'Rebuy' : 'Bought in', 'Chips', 'Up or down'].map((t) => h('th', { scope: 'col' }, t)))),

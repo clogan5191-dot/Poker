@@ -111,3 +111,7 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 .player { display: flex; justify-content: space-between; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); } .player button { min-height: 40px; padding: .3rem .8rem; }
 .linkbox { background: #0d1815; border: 1px solid var(--green); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; display: grid; gap: .75rem; } .linkbox p { margin: 0; }
 .centre .blinds { font-size: .82rem; color: #d5e8e0; margin-top: .15rem; font-variant-numeric: tabular-nums; }
+.centre .blinds.warn { width: fit-content; margin-inline: auto; padding: .1rem .7rem; border-radius: 99px; background: #b3173a; color: #fff; font-size: 1rem; font-weight: 700; white-space: nowrap; }
+.hurry .plate { border-color: var(--red); animation: hurry 1s ease-in-out infinite; } @keyframes hurry { 50% { box-shadow: 0 0 0 5px #fb718566; } }
+@media (prefers-reduced-motion: reduce) { .hurry .plate { animation: none; } }
+#panel-body > button { margin-bottom: 1.25rem; }

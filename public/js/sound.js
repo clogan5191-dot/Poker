@@ -1,4 +1,5 @@
-// Table sounds, made in the browser so there are no audio files to load.
+// Table sounds. The chips are a real recording from Kenney's Casino Audio pack (kenney.nl, CC0),
+// softened. The warning beeps are made in the browser.
 let context = null;
 let chips = null;
 let on = true;
@@ -14,47 +15,23 @@ export function setSound(value) {
 function unlock() {
   const Audio = window.AudioContext ?? window.webkitAudioContext;
   if (!Audio) return;
-  context ??= new Audio();
+  if (!context) {
+    context = new Audio();
+    fetch('/sounds/chips.mp3').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`chip sound: ${r.status}`))))
+      .then((data) => context.decodeAudioData(data)).then((sound) => { chips = sound; })
+      .catch((error) => console.warn(error)); // the game plays fine without it
+  }
   if (context.state !== 'running') context.resume().catch(() => {});
 }
 if (typeof window !== 'undefined') for (const event of ['pointerup', 'click', 'keydown']) window.addEventListener(event, unlock);
 
 const ready = () => on && context?.state === 'running';
 
-// A handful of clay chips landing on felt: soft, low clacks, bunched up at the start.
-export function chipSamples(rate, random = Math.random) {
-  const samples = new Float32Array(Math.round(rate * 0.55));
-  for (let chip = 0; chip < 7; chip += 1) {
-    const start = Math.round(rate * (0.36 * (chip / 7) ** 1.4 + random() * 0.02));
-    const pitch = 750 + random() * 600;
-    const level = (1 - chip / 10) * (0.6 + random() * 0.4);
-    for (let i = 0; i < rate * 0.09 && start + i < samples.length; i += 1) {
-      const t = i / rate;
-      const ring = Math.sin(2 * Math.PI * pitch * t) + 0.35 * Math.sin(2 * Math.PI * pitch * 1.52 * t);
-      const knock = (random() * 2 - 1) * Math.exp(-t * 220);
-      samples[start + i] += level * (1 - Math.exp(-t * 900)) * (ring * Math.exp(-t * 70) + 0.8 * knock); // eases in, so no click
-    }
-  }
-  // Two passes of a gentle filter take the hiss off the top.
-  const keep = Math.exp((-2 * Math.PI * 1500) / rate);
-  for (let pass = 0; pass < 2; pass += 1) {
-    let last = 0;
-    for (let i = 0; i < samples.length; i += 1) { last = samples[i] * (1 - keep) + last * keep; samples[i] = last; }
-  }
-  const peak = samples.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
-  return samples.map((x) => (x / peak) * 0.3);
-}
-
 export function playChips() {
-  if (!ready()) return;
-  if (!chips) {
-    const samples = chipSamples(context.sampleRate);
-    chips = context.createBuffer(1, samples.length, context.sampleRate);
-    chips.copyToChannel(samples, 0);
-  }
+  if (!ready() || !chips) return;
   const source = context.createBufferSource();
   source.buffer = chips;
-  source.playbackRate.value = 0.92 + Math.random() * 0.16; // so no two bets sound the same
+  source.playbackRate.value = 0.96 + Math.random() * 0.08; // so no two bets sound the same
   source.connect(context.destination);
   source.start();
 }

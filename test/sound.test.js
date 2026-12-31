@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newDeck } from '../public/js/fair.js';
-import { chipSamples, chipsWentIn } from '../public/js/sound.js';
+import { chipsWentIn } from '../public/js/sound.js';
 import * as g from '../src/game/engine.js';
 
 function table(stacks, button) {
@@ -44,10 +44,4 @@ test('chips sound when a short all-in call ends the hand, whoever wins', () => {
     assert.equal(move(short, 'call'), true);
     assert.equal(s.hand.phase, 'done');
   }
-});
-
-test('the chip sound is audible and never clips', () => {
-  const samples = chipSamples(48_000);
-  const peak = Math.max(...samples.map(Math.abs));
-  assert.ok(samples.every(Number.isFinite) && peak > 0.29 && peak < 0.31);
 });

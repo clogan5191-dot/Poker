@@ -1,4 +1,4 @@
-import { $, api, cardEl, h, loginUrl, shareLink } from './ui.js';
+import { $, api, cardEl, h, loginUrl, madeHand, shareLink } from './ui.js';
 import { randomInt, verifyHand } from './fair.js';
 import { chipsWentIn, playChips, playTick, playWarning, setSound, soundOn } from './sound.js';
 
@@ -102,7 +102,7 @@ const drawCard = (c, winning, order = 0) => {
 
 const wins = () => (view.hand?.phase === 'done' ? view.hand.results.flatMap((r) => r.winners) : []);
 function winningCards() {
-  const cards = wins().flatMap((w) => w.cards);
+  const cards = wins().flatMap((w) => madeHand(w.cards));
   return cards.length ? new Set(cards) : null;
 }
 
@@ -167,13 +167,6 @@ function warnTurn() {
 }
 setInterval(moveTimer, 200);
 
-// Pairs and sets first, then high to low, so the hand reads at a glance.
-const RANK_ORDER = '23456789TJQKA';
-function inOrder(cards) {
-  const count = (c) => cards.filter((other) => other[0] === c[0]).length;
-  return [...cards].sort((a, b) => count(b) - count(a) || RANK_ORDER.indexOf(b[0]) - RANK_ORDER.indexOf(a[0]));
-}
-
 // Who won, with what. Pots won by the same people are added together; side pots get a smaller line.
 function winnerBanner(results) {
   const pots = [];
@@ -191,7 +184,7 @@ function winnerBanner(results) {
     h('p', { class: 'who' }, line(main)),
     h('p', { class: 'what' }, main.hand ?? 'Everyone else folded'),
     // No room for these on a phone when there are side pots; the board still lights up.
-    !side.length && main.winners.length === 1 && main.winners[0].cards.length > 0 && h('div', { class: 'five' }, inOrder(main.winners[0].cards).map((c) => cardEl(c))),
+    !side.length && main.winners.length === 1 && main.winners[0].cards.length > 0 && h('div', { class: 'five' }, madeHand(main.winners[0].cards).map((c) => cardEl(c))),
     side.map((p) => h('p', { class: 'side' }, `${line(p)} · ${p.hand}`)));
 }
 

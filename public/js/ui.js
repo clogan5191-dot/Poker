@@ -43,3 +43,13 @@ export function cardEl(card, extra = '') {
   return h('span', { class: `card ${name} ${extra}`, role: 'img', 'aria-label': `${RANK_WORDS[card[0]] ?? card[0]} of ${name}` },
     h('b', {}, card[0] === 'T' ? '10' : card[0]), h('i', {}, `${symbol}\uFE0E`));
 }
+
+// The cards that make the hand, without the spare ones: two for a pair, three for three of a kind.
+// A straight, flush, full house or high card uses all five. Biggest groups first, then high to low.
+const RANK_ORDER = '23456789TJQKA';
+export function madeHand(five) {
+  const count = (c) => five.filter((other) => other[0] === c[0]).length;
+  const matched = five.filter((c) => count(c) > 1);
+  return [...(matched.length ? matched : five)]
+    .sort((a, b) => count(b) - count(a) || RANK_ORDER.indexOf(b[0]) - RANK_ORDER.indexOf(a[0]));
+}

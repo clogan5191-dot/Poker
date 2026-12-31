@@ -62,13 +62,7 @@ function cookie(request, value, maxAge) {
 const readToken = (request) => request.headers.get('Cookie')?.match(/(?:^|; )poker_session=([0-9a-f]{64})/)?.[1] ?? null;
 const address = (request) => request.headers.get('CF-Connecting-IP') ?? 'local';
 
-export async function signUp(request, env, body) {
-  await limit(env, `signup:${address(request)}`, 30);
-  if (!env.INVITE_CODE) throw new HttpError(403, 'Sign-ups are closed: no invite code has been set.');
-  if (!sameText(await sha256(String(body.invite ?? '').trim()), await sha256(env.INVITE_CODE))) {
-    throw new HttpError(403, 'That invite code is not right.');
-  }
-  const { username, usernameKey, key } = readCredentials(body);
+async function addUser(env, { username, usernameKey, key }) {
   const id = crypto.randomUUID();
   const salt = randomHex(16);
   const added = await env.DB.prepare(
@@ -76,7 +70,52 @@ export async function signUp(request, env, body) {
      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (username_key) DO NOTHING`
   ).bind(id, username, usernameKey, salt, await sha256(`${salt}|${key}`), Date.now()).run();
   if (!added.meta.changes) throw new HttpError(409, 'That username is taken.');
-  return openSession(env, id, request);
+  return id;
+}
+
+// Admins create everyone else's account. This is only how an admin makes their own first one.
+export async function signUp(request, env, body) {
+  await limit(env, `signup:${address(request)}`, 30);
+  if (!env.INVITE_CODE) throw new HttpError(403, 'Sign-ups are closed: no invite code has been set.');
+  if (!sameText(await sha256(String(body.invite ?? '').trim()), await sha256(env.INVITE_CODE))) {
+    throw new HttpError(403, 'That invite code is not right.');
+  }
+  const credentials = readCredentials(body);
+  if (!isAdmin(env, credentials.username)) throw new HttpError(403, 'Ask an admin to create your account.');
+  return openSession(env, await addUser(env, credentials), request);
+}
+
+export async function addPlayer(env, body) {
+  const credentials = readCredentials(body);
+  await addUser(env, credentials);
+  return { username: credentials.username };
+}
+
+// Saves the new password and signs that person out everywhere except the browser asking.
+async function savePassword(request, env, user, key) {
+  const salt = randomHex(16);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?').bind(salt, await sha256(`${salt}|${key}`), user.id),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(user.id, await sha256(readToken(request) ?? '')),
+    env.DB.prepare('DELETE FROM attempts WHERE key LIKE ?').bind(`signin:%:${user.username_key}`)
+  ]);
+}
+
+// For admins: no need to know the old password.
+export async function setPassword(request, env, body) {
+  const { usernameKey, key } = readCredentials(body);
+  const user = await env.DB.prepare('SELECT id, username, username_key FROM users WHERE username_key = ?').bind(usernameKey).first();
+  if (!user) throw new HttpError(404, 'There is no player with that name.');
+  await savePassword(request, env, user, key);
+  return { username: user.username };
+}
+
+export async function changePassword(request, env, me, body) {
+  await limit(env, `change:${me.id}`, 10);
+  const { key } = readCredentials({ username: me.username, key: body.key });
+  const user = await env.DB.prepare('SELECT id, username_key, password_salt, password_hash FROM users WHERE id = ?').bind(me.id).first();
+  if (!sameText(await sha256(`${user.password_salt}|${String(body.current ?? '')}`), user.password_hash)) throw new HttpError(403, 'Your current password is not right.');
+  await savePassword(request, env, user, key);
 }
 
 export async function signIn(request, env, body) {

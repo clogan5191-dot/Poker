@@ -33,7 +33,7 @@ button:disabled { opacity: .5; cursor: default; }
 .primary { background: var(--green); border-color: var(--green); color: #04241a; }
 .link { background: none; border: 0; padding: .3rem 0; color: var(--green); min-height: 40px; }
 label { display: grid; gap: .35rem; color: var(--muted); }
-input:not([type=range]) { font: inherit; color: var(--text); background: #0d1815; border: 1px solid var(--line); border-radius: 10px; padding: .7rem .85rem; width: 100%; }
+input:not([type=range], [type=checkbox]), select { font: inherit; color: var(--text); background: #0d1815; border: 1px solid var(--line); border-radius: 10px; padding: .7rem .85rem; width: 100%; }
 .tables { list-style: none; padding: 0; margin: 0 0 1.5rem; }
 .tables a { display: flex; justify-content: space-between; gap: 1rem; padding: .8rem 0; border-bottom: 1px solid var(--line); text-decoration: none; }
 .tables a span:last-child { color: var(--muted); }
@@ -114,9 +114,17 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 .centre .blinds.warn { width: fit-content; margin-inline: auto; padding: .1rem .7rem; border-radius: 99px; background: #b3173a; color: #fff; font-size: 1rem; font-weight: 700; white-space: nowrap; }
 .hurry .plate { border-color: var(--red); animation: hurry 1s ease-in-out infinite; } @keyframes hurry { 50% { box-shadow: 0 0 0 5px #fb718566; } }
 @media (prefers-reduced-motion: reduce) { .hurry .plate { animation: none; } }
-#panel-body > button { margin-bottom: 1.25rem; }
+.tools { margin-bottom: 1.25rem; }
 .winner { margin-top: .5rem; padding: .45rem .6rem .55rem; border: 2px solid var(--amber); border-radius: 12px; background: #06281df2; line-height: 1.25; } .winner.new { animation: winner .3s ease-out; }
 .winner p { margin: 0; text-wrap: balance; overflow-wrap: anywhere; } .winner .who { font-size: 1.1rem; font-weight: 700; color: #ffe7a3; } .winner .what { font-size: .9rem; } .winner .side { font-size: .78rem; margin-top: .3rem; color: #d5e8e0; }
 .five { display: flex; justify-content: center; gap: 3px; margin-top: .35rem; } .five .card { --w: 27px; }
 @keyframes winner { from { opacity: 0; transform: scale(.85); } } @media (prefers-reduced-motion: reduce) { .winner.new { animation: none; } }
 @media (min-width: 760px) { .winner { padding: .6rem 1rem .75rem; } .winner .who { font-size: 1.5rem; } .winner .what { font-size: 1.1rem; } .winner .side { font-size: .9rem; } .five .card { --w: 38px; } }
+.done { color: var(--green); margin: .75rem 0; } .done:empty { display: none; }
+.tables small { display: block; color: var(--muted); font-size: .85rem; } .tables a span:last-child { flex: none; }
+#new-league form, #password { margin-top: .75rem; }
+.scroll { overflow-x: auto; } .scroll th, .scroll td { padding-inline: .5rem; } .scroll tbody th { white-space: nowrap; position: sticky; left: 0; background: var(--panel); }
+.voided { opacity: .55; text-decoration: line-through; }
+.tick { display: flex; align-items: center; gap: .75rem; padding: .55rem 0; border-bottom: 1px solid var(--line); color: var(--text); cursor: pointer; } .tick input { width: 22px; height: 22px; accent-color: var(--green); } #end { margin-top: 1.25rem; }
+.centre .league { font-weight: 700; color: #ffe7a3; text-wrap: balance; }
+.points { list-style: none; margin: .5rem 0 0; padding: 0; font-size: .9rem; } .points li { display: flex; justify-content: space-between; gap: .5rem; text-align: left; padding: .1rem 0; } .points strong { color: #ffe7a3; }

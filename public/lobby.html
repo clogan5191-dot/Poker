@@ -18,15 +18,44 @@
       <h2>Tables</h2>
       <ul class="tables" id="open"></ul>
       <p class="note" id="waiting" hidden>No table yet. It’ll show up here as soon as an admin starts one.</p>
-      <button class="primary" id="create" hidden>Start a new table</button>
+      <div id="start" class="stack" hidden>
+        <label>Playing for <select id="for"></select></label>
+        <button class="primary" id="create">Start a new table</button>
+      </div>
+    </section>
+    <section class="box">
+      <h2>Leagues</h2>
+      <ul class="tables" id="leagues"></ul>
+      <details id="new-league" hidden>
+        <summary>New league</summary>
+        <form class="stack" id="league-form">
+          <label>League name <input name="name" required minlength="3" maxlength="60" autocomplete="off"></label>
+          <button>Create league</button>
+        </form>
+      </details>
     </section>
     <section class="box" id="players" hidden>
       <h2>Players</h2>
-      <p class="note">Forgot a password? Tap Reset next to the name and send them the link.</p>
-      <div id="link" class="linkbox" hidden></div>
+      <p class="note">Only admins see this. Add a player, then tell them their username and password.</p>
+      <form class="stack" id="add">
+        <label>Username <input name="username" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_\-]+" title="Letters, numbers, - or _" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label>Password <input name="password" required minlength="8" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="At least 8 characters"></label>
+        <button class="primary">Add player</button>
+      </form>
+      <p class="done" id="players-done" role="status"></p>
+      <div id="edit" class="linkbox" hidden></div>
       <ul class="tables" id="names"></ul>
     </section>
     <section id="recent" hidden><h2>Earlier tables</h2><ul class="tables" id="tables"></ul></section>
+    <details class="box">
+      <summary>Change your password</summary>
+      <form class="stack" id="password">
+        <label>Current password <input name="current" type="password" required autocomplete="current-password"></label>
+        <label>New password <input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+        <button>Save new password</button>
+        <p class="done" id="password-done" role="status"></p>
+      </form>
+    </details>
     <p><a href="/fairness">How the shuffle stays fair</a></p>
   </main>
 </body>

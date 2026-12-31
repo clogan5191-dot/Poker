@@ -1,4 +1,5 @@
-import { checkReset, createReset, currentUser, finishReset, HttpError, isAdmin, signIn, signOut, signUp } from './auth.js';
+import { addPlayer, changePassword, checkReset, createReset, currentUser, finishReset, HttpError, isAdmin, setPassword, signIn, signOut, signUp } from './auth.js';
+import { checkOpen, createLeague, leagueForTable, linkTable, listLeagues, prepareLeagues, setEnded, setMember, setVoided, showLeague } from './league.js';
 export { TableRoom } from './table-room.js';
 
 const DAY = 86_400_000;
@@ -48,6 +49,7 @@ async function api(request, env, url) {
   const user = await currentUser(request, env);
   if (!user) throw new HttpError(401, 'Sign in first.');
 
+  await prepareLeagues(env);
   const admin = isAdmin(env, user.username);
   const adminsOnly = () => { if (!admin) throw new HttpError(403, 'Only an admin can do that.'); };
 
@@ -57,13 +59,47 @@ async function api(request, env, url) {
   }
 
   if (route === 'GET /tables') {
-    const open = await env.DB.prepare('SELECT code FROM tables WHERE created_at > ? ORDER BY created_at DESC LIMIT 10').bind(Date.now() - DAY).all();
-    return json({ tables: open.results.map((t) => t.code) });
+    const open = await env.DB.prepare(`SELECT t.code, l.name AS league FROM tables t LEFT JOIN league_tables lt ON lt.code = t.code
+      LEFT JOIN leagues l ON l.id = lt.league_id WHERE t.created_at > ? ORDER BY t.created_at DESC LIMIT 10`).bind(Date.now() - DAY).all();
+    return json({ tables: open.results });
   }
 
   if (route === 'POST /tables') {
     adminsOnly();
-    return json({ code: await createTable(env, user, body.timeZone) });
+    const league = body.league ? await checkOpen(env, body.league) : null;
+    const code = await createTable(env, user, body.timeZone);
+    if (league) await linkTable(env, code, league.id);
+    return json({ code });
+  }
+
+  if (route === 'POST /password') {
+    await changePassword(request, env, user, body);
+    return json({ ok: true });
+  }
+
+  if (route === 'POST /players/add') {
+    adminsOnly();
+    return json(await addPlayer(env, body));
+  }
+
+  if (route === 'POST /players/password') {
+    adminsOnly();
+    return json(await setPassword(request, env, body));
+  }
+
+  if (route === 'GET /leagues') return json({ leagues: await listLeagues(env) });
+  if (route === 'POST /leagues') {
+    adminsOnly();
+    return json(await createLeague(env, body.name));
+  }
+  const league = url.pathname.match(/^\/api\/leagues\/([a-z0-9-]{1,40})(?:\/(players|end|void))?$/);
+  if (league && request.method === 'GET' && !league[2]) return json(await showLeague(env, league[1]));
+  if (league?.[2] && request.method === 'POST') {
+    adminsOnly();
+    if (league[2] === 'players') await setMember(env, league[1], body.username, !!body.member);
+    if (league[2] === 'end') await setEnded(env, league[1], !!body.ended);
+    if (league[2] === 'void') await setVoided(env, league[1], body.game, !!body.voided);
+    return json(await showLeague(env, league[1]));
   }
 
   if (route === 'GET /players') {
@@ -92,6 +128,10 @@ async function api(request, env, url) {
     headers.set('X-User-Id', user.id);
     headers.set('X-Username', user.username);
     headers.set('X-Admin', admin ? 'yes' : 'no');
+    const played = await leagueForTable(env, code, user.id);
+    headers.set('X-League', played?.id ?? '');
+    headers.set('X-League-Name', encodeURIComponent(played?.name ?? ''));
+    headers.set('X-Can-Play', !played || played.member ? 'yes' : 'no');
     return env.TABLES.get(env.TABLES.idFromName(code)).fetch(new Request(request, { headers }));
   }
   throw new HttpError(404, 'Not found.');

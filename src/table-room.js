@@ -2,19 +2,22 @@
 import { DurableObject } from 'cloudflare:workers';
 import { prepareDeck } from '../public/js/fair.js';
 import * as game from './game/engine.js';
+import { saveGame } from './league.js';
 
 export class TableRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.env = env;
     this.queue = Promise.resolve();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => { this.state = (await ctx.storage.get('state')) ?? null; });
   }
 
   async fetch(request) {
-    const user = { id: request.headers.get('X-User-Id'), username: request.headers.get('X-Username'), admin: request.headers.get('X-Admin') === 'yes' };
+    const user = { id: request.headers.get('X-User-Id'), username: request.headers.get('X-Username'), admin: request.headers.get('X-Admin') === 'yes', canPlay: request.headers.get('X-Can-Play') === 'yes' };
     if (!this.state) {
-      this.state = game.createTable(request.headers.get('X-Table'));
+      const league = request.headers.get('X-League');
+      this.state = game.createTable(request.headers.get('X-Table'), league ? { id: league, name: decodeURIComponent(request.headers.get('X-League-Name')) } : null);
       await this.ctx.storage.put('state', this.state);
     }
     const { 0: client, 1: server } = new WebSocketPair();
@@ -37,6 +40,7 @@ export class TableRoom extends DurableObject {
         this.state = before;
         throw error;
       }
+      await this.record();
       this.broadcast(except);
     });
     this.queue = run.catch(() => {});
@@ -55,6 +59,24 @@ export class TableRoom extends DurableObject {
     await this.ctx.storage.put('state', this.state);
     if (this.state.deadline === null || this.state.pausedAt) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(this.state.deadline);
+  }
+
+  // Puts finished league games in the database. If that fails the game carries on and it tries again.
+  async record() {
+    if (!this.state.unsaved?.length) return;
+    try {
+      while (this.state.unsaved.length) {
+        const result = this.state.unsaved[0];
+        const status = await saveGame(this.env, this.state.league.id, this.state.code, result);
+        this.state.unsaved.shift();
+        if (this.state.result?.number === result.number) this.state.result.status = status;
+      }
+    } catch (error) {
+      console.error(error);
+      const retry = Date.now() + 15_000;
+      if (this.state.deadline === null || this.state.pausedAt || this.state.deadline > retry) await this.ctx.storage.setAlarm(retry);
+    }
+    await this.ctx.storage.put('state', this.state);
   }
 
   alarm() {
@@ -78,7 +100,9 @@ export class TableRoom extends DurableObject {
   apply(user, message) {
     const now = game.clock(this.state, Date.now());
     switch (message.type) {
-      case 'sit': return game.sit(this.state, user, message.seat, now);
+      case 'sit':
+        if (user.canPlay === false) throw new game.GameError('Only players in this league can sit here. Ask an admin to add you.');
+        return game.sit(this.state, user, message.seat, now);
       case 'stand': return game.stand(this.state, user.id, now);
       case 'sit-out': return game.setSittingOut(this.state, user.id, message.out, now);
       case 'rebuy': return game.rebuy(this.state, user.id, now);
@@ -88,6 +112,9 @@ export class TableRoom extends DurableObject {
       case 'pause':
         if (!user.admin) throw new game.GameError('Only an admin can pause the game.');
         return game.setPaused(this.state, !!message.on, Date.now());
+      case 'end-game':
+        if (!user.admin) throw new game.GameError('Only an admin can end the game.');
+        return game.endGame(this.state, Date.now());
       case 'cut': return game.addCut(this.state, user.id, message.handId, message.value);
       case 'act': return game.act(this.state, user.id, { handId: message.handId, move: message.move, to: message.to }, now);
       default: throw new game.GameError('That message is not valid.');
@@ -115,7 +142,7 @@ export class TableRoom extends DurableObject {
     const connected = this.connected(except);
     for (const socket of this.sockets(except)) {
       const user = socket.deserializeAttachment();
-      const view = { ...game.viewFor(this.state, user.id, connected, now), admin: !!user.admin };
+      const view = { ...game.viewFor(this.state, user.id, connected, now), admin: !!user.admin, canPlay: user.canPlay !== false };
       try { socket.send(JSON.stringify({ type: 'view', view })); } catch { /* it will reconnect */ }
     }
   }

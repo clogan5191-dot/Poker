@@ -2,6 +2,7 @@
 // Nothing here talks to the network or the clock; the table room passes both in.
 import { dealPositions, randomInt, totalCut } from '../../public/js/fair.js';
 import { compareScores, evaluate, handName } from './hands.js';
+import { RULES, scoreGame } from './points.js';
 
 export const CONFIG = { seats: 9, startingChips: 2000, smallBlind: 10, bigBlind: 20, turnMs: 30_000, rebuys: 1, finalPlayers: 3, missableDeals: 3, blindMs: 15 * 60_000 };
 // Each step lasts blindMs. The last one stays until the game ends.
@@ -12,9 +13,14 @@ const STAGES = ['preflop', 'flop', 'turn', 'river'];
 export class GameError extends Error {}
 const refuse = (message) => { throw new GameError(message); };
 
-export function createTable(code) {
+export function createTable(code, league = null) {
   return {
     code,
+    league,        // { id, name } when results count towards a league
+    gameNumber: 1, // goes up with each new game at this table
+    result: null,  // the finishing order of the last game
+    unsaved: [],   // league results not yet in the database
+    ending: false, // an admin has asked to stop after this hand
     config: { ...CONFIG },
     seats: Array(CONFIG.seats).fill(null),
     bank: {},      // chips of players who stood up, so leaving never refills a stack
@@ -69,7 +75,8 @@ export function sit(state, user, seat, now) {
   wake(state, now);
 }
 
-const newEntry = (username, bought) => ({ username, bought, rebuys: 0, out: false });
+// `bust` is when someone last ran out of chips: [hand number, chips they had going in].
+const newEntry = (username, bought) => ({ username, bought, rebuys: 0, out: false, played: 0, handsWon: 0, bust: null });
 
 export function stand(state, userId, now) {
   const seat = mySeat(state, userId);
@@ -108,6 +115,7 @@ export function rebuy(state, userId, now) {
   const entry = state.ledger[userId];
   if (entry.out || rebuysLeft(state, userId) < 1) refuse('You have no rebuys left.');
   entry.rebuys = (entry.rebuys ?? 0) + 1;
+  entry.bust = null;
   state.seats[seat].stack = state.config.startingChips;
   state.seats[seat].sittingOut = false;
   entry.bought += state.config.startingChips;
@@ -133,6 +141,7 @@ function forfeit(state, id) {
   if (seat >= 0) state.seats[seat].stack = 0;
   else state.bank[id] = 0;
   state.ledger[id].out = true;
+  state.ledger[id].bust = [state.handNumber + 0.5, chips]; // after the last hand, before the next
   return { username: state.ledger[id].username, chips };
 }
 
@@ -201,6 +210,10 @@ export function declineRebuy(state, userId, now) {
 // Between hands: ends the game when one person has every chip and nobody can still rebuy,
 // or starts a countdown when it is only waiting on rebuys or on missing players.
 function checkGame(state, now) {
+  if (state.ending && state.running && !handActive(state) && (state.deadline === null || now >= state.deadline || state.decideBy || state.aloneBy)) {
+    conclude(state, now, true);
+    return;
+  }
   if (!limited(state) || !state.running || state.winner || handActive(state)) return;
   if (state.deadline !== null && state.decideBy === null && !state.aloneBy) return; // still showing the last hand
   const ids = Object.keys(state.ledger);
@@ -220,10 +233,46 @@ function checkGame(state, now) {
     state.deadline = state.aloneBy;
     return;
   }
-  state.winner = { userId: holders[0], username: state.ledger[holders[0]].username, chips: chipsOf(state, holders[0]) };
+  conclude(state, now, false);
+}
+
+// Finishing order: most chips first, then whoever lasted longest. Two people knocked out in the
+// same hand are split by the chips they started it with. Only people who were dealt in count.
+export function placings(state) {
+  const players = Object.entries(state.ledger).filter(([, e]) => e.played > 0).map(([userId, e]) => ({
+    userId, username: e.username, chips: chipsOf(state, userId), handsWon: e.handsWon ?? 0, rebuys: e.rebuys ?? 0, bust: e.bust ?? [0, 0]
+  }));
+  const compare = (a, b) => b.chips - a.chips || (a.chips > 0 ? 0 : b.bust[0] - a.bust[0] || b.bust[1] - a.bust[1]);
+  players.sort(compare);
+  let place = 0;
+  return players.map((p, i) => {
+    if (i === 0 || compare(players[i - 1], p) !== 0) place = i + 1; // dead level shares the place
+    const { bust, ...rest } = p;
+    return { ...rest, place };
+  });
+}
+
+function conclude(state, now, early) {
+  const places = placings(state);
+  const holders = Object.keys(state.ledger).filter((id) => chipsOf(state, id) > 0);
+  const first = early ? places.filter((p) => p.place === 1) : holders.map((id) => ({ userId: id, username: state.ledger[id].username, chips: chipsOf(state, id) }));
+  state.winner = { userId: first[0].userId, username: first.map((p) => p.username).join(' and '), chips: first[0].chips };
+  state.result = { number: state.gameNumber ?? 1, at: now, early, places, status: null };
+  if (state.league) state.unsaved.push(structuredClone(state.result));
   state.running = false;
+  state.ending = false;
+  state.decideBy = null;
   state.aloneBy = null;
   state.deadline = null;
+}
+
+// Stops the game once the current hand is finished. Places then go by chips.
+export function endGame(state, now) {
+  if (!state.running || state.winner) refuse('There is no game to end.');
+  if (placings(state).length < 2) refuse('Nobody has played a hand yet.');
+  setPaused(state, false, now);
+  state.ending = true;
+  checkGame(state, now);
 }
 
 export function newGame(state, userId, now) {
@@ -233,6 +282,8 @@ export function newGame(state, userId, now) {
   state.seats[seat].sittingOut = false;
   state.bank = {};
   state.ledger = {};
+  state.gameNumber = (state.gameNumber ?? 1) + 1;
+  state.result = null;
   for (const s of state.seats.filter(Boolean)) {
     s.stack = state.config.startingChips;
     s.missed = 0;
@@ -311,6 +362,7 @@ export function openHand(state, deck, now) {
     })),
     forfeits, boardCount: 0, currentBet: 0, minRaise: state.config.bigBlind, toAct: null, revealed: false, results: null
   };
+  for (const p of state.hand.players) state.ledger[p.userId].played = (state.ledger[p.userId].played ?? 0) + 1;
   state.deadline = now + WAIT.cutting;
 }
 
@@ -543,7 +595,13 @@ function finish(state, now) {
     };
   });
 
+  // A hand won is the main pot, or a share of it. Winning only a side pot doesn't count.
+  for (const w of hand.results[0].winners) {
+    const entry = state.ledger[state.seats[w.seat].userId];
+    entry.handsWon = (entry.handsWon ?? 0) + 1;
+  }
   for (const p of hand.players) {
+    if (state.seats[p.seat].stack === 0) state.ledger[p.userId].bust = [hand.number, p.contributed];
     if (state.seats[p.seat].stack === 0 && rebuysLeft(state, p.userId) < 1) state.ledger[p.userId].out = true;
   }
   hand.phase = 'done';
@@ -617,7 +675,7 @@ export function viewFor(state, userId, connectedIds, now) {
     const seat = seatOf(state, id);
     const inPot = handActive(state) ? hand.players.find((p) => p.userId === id)?.contributed ?? 0 : 0;
     const chips = (seat >= 0 ? state.seats[seat].stack : state.bank[id] ?? 0) + inPot;
-    return { username: entry.username, bought: entry.bought, chips, net: chips - entry.bought, rebuys: entry.rebuys ?? 0, out: !!entry.out };
+    return { username: entry.username, bought: entry.bought, chips, net: chips - entry.bought, rebuys: entry.rebuys ?? 0, handsWon: entry.handsWon ?? 0, out: !!entry.out };
   }).sort((a, b) => b.net - a.net);
 
   return {
@@ -628,6 +686,11 @@ export function viewFor(state, userId, connectedIds, now) {
     away: state.running && inFinal(state)
       ? awayHolders(state).map((id) => ({ username: state.ledger[id].username, dealsLeft: state.config.missableDeals - (state.ledger[id].missedDeals ?? 0) })) : [],
     winner: state.winner ? { username: state.winner.username, chips: state.winner.chips } : null,
+    league: state.league ? { id: state.league.id, name: state.league.name, minPlayers: RULES.minPlayers } : null, ending: !!state.ending,
+    result: state.result ? {
+      early: state.result.early, status: state.result.status,
+      places: scoreGame(state.result.places).map(({ username, place, points, mostHands, handsWon }) => ({ username, place, points, mostHands, handsWon }))
+    } : null,
     canRebuy: you >= 0 && !state.winner && state.seats[you].stack === 0 && !state.ledger[userId].out && rebuysLeft(state, userId) > 0,
     legal: you < 0 || state.pausedAt ? null : legalActions(state, you),
     hand: hand && {

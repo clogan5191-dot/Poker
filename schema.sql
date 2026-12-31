@@ -31,3 +31,5 @@ CREATE TABLE IF NOT EXISTS visits (
   last_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, code)
 );
+
+-- The league tables are created by the site itself (src/league.js).

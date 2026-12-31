@@ -19,7 +19,8 @@ Each player is only sent cards they are allowed to see (`viewFor` in `src/game/e
 - `src/worker.js`: web requests
 - `src/auth.js`: accounts and sessions
 - `src/table-room.js`: live tables
-- `src/game/`: rules and hand ranking
+- `src/league.js`: leagues, saved games and standings
+- `src/game/`: rules, hand ranking and league points
 - `public/`: pages, styles and browser code
 - `schema.sql`: database tables
 
@@ -39,7 +40,7 @@ Needs Node 22. In the project folder:
 1. In Storage & Databases > D1, create a database called `poker-db`. Paste `schema.sql` into its Console and run it.
 2. Copy the Database ID into `wrangler.jsonc`, then commit and push.
 3. In Workers, create a Worker called `poker` from this GitHub repo. The deploy command is `npx wrangler deploy`.
-4. In the Worker's Settings, add a **secret** called `INVITE_CODE`. Friends need it to create an account. Use something hard to guess.
+4. In the Worker's Settings, add a **secret** called `INVITE_CODE`, something hard to guess. An admin needs it once, to create their own account at `/login?setup`. Admins add everyone else in the lobby.
 5. Later, add your own domain under Settings > Domains & Routes.
 
 ## House rules
@@ -52,4 +53,12 @@ Once knockouts leave three players, anyone already away is out and their chips g
 can miss three deals before the same happens to them. If only one player is left at the table, the others get three minutes to return.
 Admins can pause a game, start tables and reset passwords. List their usernames under `ADMINS` in `wrangler.jsonc`.
 Only admins can start a table. Tables are named by date, such as `DEC-27-26-1`.
-To reset a password, an admin taps Reset next to the player's name in the lobby and sends them the link.
+Admins add players and set passwords in the lobby. Players can change their own password there too.
+
+## Leagues
+
+An admin starts each table for a league or just for fun. Only players in the league can sit at its tables.
+A win is worth 5 points, second 3, third 1, and winning the most hands 1 more (everyone tied gets it). A hand won is the main pot or a share of it.
+Two players knocked out in the same hand are split by the chips they started it with. Games need at least four players to count.
+An admin can end a game early from Scores; places then go by chips. On the league page an admin can choose players, stop a game counting, and end or reopen the league.
+The points are at the top of `src/game/points.js`.

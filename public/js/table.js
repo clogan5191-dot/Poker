@@ -1,4 +1,4 @@
-import { $, api, cardEl, h, loginUrl, madeHand, shareLink } from './ui.js';
+import { $, api, cardEl, h, loginUrl, madeHand, ordinal, shareLink } from './ui.js';
 import { randomInt, verifyHand } from './fair.js';
 import { chipsWentIn, playChips, playTick, playWarning, setSound, soundOn } from './sound.js';
 
@@ -116,7 +116,7 @@ function renderSeats() {
   $('seats').replaceChildren(...seats.flatMap((s, seat) => {
     const place = `p${(seat - (you ?? 0) + count) % count}`;
     if (!s) {
-      return you === null ? h('button', { class: `seat empty ${place}`, onclick: () => send({ type: 'sit', seat }) }, 'Sit') : [];
+      return you === null && view.canPlay ? h('button', { class: `seat empty ${place}`, onclick: () => send({ type: 'sit', seat }) }, 'Sit') : [];
     }
     const acting = hand?.toAct === seat;
     const won = winners.get(seat);
@@ -188,6 +188,20 @@ function winnerBanner(results) {
     side.map((p) => h('p', { class: 'side' }, `${line(p)} · ${p.hand}`)));
 }
 
+// Who scored in a league game, and whether it was saved.
+function leagueResult() {
+  const { places, status, early } = view.result;
+  const counts = places.length >= view.league.minPlayers && status !== 'ended';
+  const message = places.length < view.league.minPlayers ? `League games need ${view.league.minPlayers} players, so this one doesn’t count.`
+    : status === 'ended' ? 'The league has ended, so this one doesn’t count.' : status === 'saved' ? 'Saved to the league.' : 'Saving…';
+  return [
+    early && h('p', { class: 'note' }, 'Ended early. Places go by chips.'),
+    counts && h('ol', { class: 'points' }, places.filter((p) => p.points > 0).map((p) => h('li', {},
+      h('span', {}, `${ordinal(p.place)} ${p.username}${p.mostHands ? ' (most hands)' : ''}`), h('strong', {}, `+${p.points}`)))),
+    h('p', { class: 'note' }, message, ' ', h('a', { href: `/league?id=${view.league.id}` }, 'Standings'))
+  ].filter(Boolean);
+}
+
 function renderCentre() {
   const { hand, seats, running, config } = view;
   const seated = seats.filter(Boolean).length;
@@ -205,15 +219,18 @@ function renderCentre() {
     if (view.decideBy) lines.push(h('p', { class: 'note' }, 'Waiting for rebuys: ', h('strong', { id: 'choice' })));
   } else if (view.winner) {
     lines.push(h('p', { class: 'champion' }, `${view.winner.username} wins the game!`),
-      h('p', { class: 'note' }, `All ${money(view.winner.chips)} chips.`));
+      ...(view.league && view.result ? leagueResult() : [h('p', { class: 'note' }, view.result?.early ? `Ended early, with ${money(view.winner.chips)} chips.` : `All ${money(view.winner.chips)} chips.`)]));
   } else {
+    if (view.league) lines.push(h('p', { class: 'league' }, view.league.name));
     lines.push(h('p', { class: 'note' }, `No-limit Hold’em · blinds ${config.smallBlind}/${config.bigBlind}`),
       h('p', { class: 'note' }, seated < 2 ? 'Waiting for players. Send them the link above.' : 'Ready when you are.'));
+    if (view.league && seated < view.league.minPlayers) lines.push(h('p', { class: 'note' }, `Needs ${view.league.minPlayers} players to count.`));
   }
   const note = (...text) => lines.push(h('p', { class: 'note' }, ...text));
   if (hand && hand.phase !== 'cutting' && hand.phase !== 'done') for (const f of hand.forfeits) note(`${f.username} is out. ${money(f.chips)} chips added to the pot.`);
   if (view.aloneBy) note('Waiting for missing players: ', h('strong', { id: 'alone' }));
   else for (const a of view.away) note(`${a.username} is away: ${a.dealsLeft ? `can miss ${a.dealsLeft} more deal${a.dealsLeft > 1 ? 's' : ''}` : 'out at the next deal'}.`);
+  if (view.ending) note('This is the last hand.');
   if (view.paused) lines.unshift(h('p', { class: 'champion' }, 'Paused'));
   $('centre').replaceChildren(...lines);
   moveTimer();
@@ -232,7 +249,7 @@ function renderControls() {
   const best = view.yourHand ? h('p', { class: 'best' }, 'Your hand: ', h('strong', {}, view.yourHand)) : [];
   const sliding = document.activeElement?.id === 'slider';
 
-  if (!me) return box.replaceChildren(h('p', { class: 'note' }, 'Tap an empty seat to join the game.'));
+  if (!me) return box.replaceChildren(h('p', { class: 'note' }, view.canPlay ? 'Tap an empty seat to join the game.' : 'You can watch, but only players in this league can sit. An admin can add you; then reload this page.'));
   if (legal) {
     const turn = turnKey(hand);
     if (turn !== raiseTurn) { raiseTurn = turn; raiseTo = legal.raise?.min ?? null; }
@@ -284,11 +301,15 @@ function renderPanel() {
   const rebuy = (s) => (s.rebuys >= view.config.rebuys ? 'Used' : s.out ? 'Turned down' : 'Available');
   const list = [...proofs.values()].filter((p) => p.checks?.length).reverse();
   $('panel-body').replaceChildren(
-    h('button', { onclick: () => { setSound(!soundOn()); renderPanel(); } }, soundOn() ? 'Turn sound off' : 'Turn sound on'),
+    h('div', { class: 'row tools' },
+      h('button', { onclick: () => { setSound(!soundOn()); renderPanel(); } }, soundOn() ? 'Turn sound off' : 'Turn sound on'),
+      view.admin && view.running && !view.ending && h('button', { onclick: () => {
+        if (confirm('End the game after this hand? Places will go by how many chips each player has.')) { send({ type: 'end-game' }); $('panel').close(); }
+      } }, 'End the game')),
     h('h2', {}, 'Scores'),
     view.scores.length ? h('table', { class: 'data' },
-      h('thead', {}, h('tr', {}, ['Player', limited ? 'Rebuy' : 'Bought in', 'Chips', 'Up or down'].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, view.scores.map((s) => h('tr', {}, h('th', { scope: 'row' }, s.username), h('td', {}, limited ? rebuy(s) : money(s.bought)), h('td', {}, money(s.chips)),
+      h('thead', {}, h('tr', {}, ['Player', limited ? 'Rebuy' : 'Bought in', 'Hands won', 'Chips', 'Up or down'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, view.scores.map((s) => h('tr', {}, h('th', { scope: 'row' }, s.username), h('td', {}, limited ? rebuy(s) : money(s.bought)), h('td', {}, s.handsWon), h('td', {}, money(s.chips)),
         h('td', { class: s.net > 0 ? 'up' : s.net < 0 ? 'down' : '' }, signed(s.net)))))) : h('p', {}, 'Nobody has sat down yet.'),
     h('h2', {}, 'Fairness checks'),
     h('p', {}, 'Your browser checked these hands against the seals it got before the deal. ', h('a', { href: '/fairness', target: '_blank' }, 'How it works')),

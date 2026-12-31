@@ -1,20 +1,18 @@
 import { $, api } from './ui.js';
 import { loginKey } from './account.js';
 
-let creating = false;
 const form = $('form');
 
-$('switch').onclick = () => {
-  creating = !creating;
-  $('title').textContent = creating ? 'Create an account' : 'Sign in';
-  $('submit').textContent = creating ? 'Create account' : 'Sign in';
-  $('switch').textContent = creating ? 'Already have an account? Sign in' : 'New here? Create an account';
-  $('invite').hidden = !creating;
-  $('forgot').hidden = creating;
-  form.invite.required = creating;
-  form.password.autocomplete = creating ? 'new-password' : 'current-password';
-  $('error').textContent = '';
-};
+// Admins create the players' accounts. /login?setup is only for making an admin's own first one.
+const creating = new URLSearchParams(location.search).has('setup');
+if (creating) {
+  $('title').textContent = 'Create the admin account';
+  $('submit').textContent = 'Create account';
+  $('invite').hidden = false;
+  $('forgot').hidden = true;
+  form.invite.required = true;
+  form.password.autocomplete = 'new-password';
+}
 
 form.onsubmit = async (event) => {
   event.preventDefault();
